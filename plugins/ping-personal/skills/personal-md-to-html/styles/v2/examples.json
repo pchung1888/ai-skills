@@ -1,0 +1,175 @@
+{
+ "timeline": {"type": "timeline",
+  "events": [
+   {"time": "March", "label": "Sign the lease"},
+   {"time": "April", "label": "Fit the ovens"},
+   {"time": "May", "label": "Hire two bakers"},
+   {"time": "June", "label": "Open the doors"}
+  ],
+  "now": 3
+ },
+ "swimlane": {"type": "swimlane",
+  "lanes": ["Customer", "Counter", "Baker", "Owner"],
+  "steps": [
+   {"lane": "Customer", "label": "Orders a cake"},
+   {"lane": "Counter", "label": "Writes the order card"},
+   {"lane": "Baker", "label": "Bakes and decorates"},
+   {"lane": "Counter", "label": "Checks the cake against the card"},
+   {"lane": "Owner", "label": "Approves a custom price", "gate": true},
+   {"lane": "Customer", "label": "Collects and pays"}
+  ],
+  "loops": [
+   {"from": 4, "to": 3, "label": "wrong text: bake again"},
+   {"from": 5, "to": 2, "label": "price refused: new card"}
+  ]
+ },
+ "before-after": {"type": "before-after",
+  "before": {"title": "Paper order book", "points": ["Orders written by hand", "One copy at the counter", "Stock counted on Friday"]},
+  "after": {"title": "Shared tablet", "points": ["Orders typed once", "Baker sees them at the oven", "Stock updates on each sale"]},
+  "changed": 2
+ },
+ "matrix": {"type": "matrix",
+  "rows": ["Open the till", "Change a price", "Order flour"],
+  "columns": ["Owner", "Manager", "Clerk"],
+  "cells": [[true, true, true], [true, true, false], [true, false, false]]
+ },
+ "layered-architecture": {"type": "layered-architecture",
+  "releases": ["Year 1", "Year 2", "Year 3", "Year 4"],
+  "layers": [
+   {"name": "Shop front", "note": "counter to kiosk", "states": ["old", "mixed", "new", "new"], "focal": true},
+   {"name": "Order book", "note": "paper to tablet", "states": ["old", "old", "mixed", "new"]},
+   {"name": "Recipes", "note": "same every year", "states": ["same", "same", "same", "same"]},
+   {"name": "Ovens", "note": "gas to electric", "states": ["old", "old", "old", "new"]}
+  ]
+ },
+ "journey": {"type": "journey",
+  "person": "Dana, a first-time customer",
+  "stages": [
+   {"label": "Finds the shop", "does": "Searches for a birthday cake", "feeling": 3, "touchpoint": "web page"},
+   {"label": "Orders", "does": "Fills the order form", "feeling": 4, "touchpoint": "form"},
+   {"label": "Waits", "does": "Hears nothing for three days", "feeling": 1, "touchpoint": "none"},
+   {"label": "Collects", "does": "Picks up the cake", "feeling": 5, "touchpoint": "counter"}
+  ]
+ },
+ "comparison-table": {"type": "comparison-table",
+  "columns": ["Bake in-house", "Buy frozen dough", "Buy finished bread"],
+  "rows": [
+   {"label": "Cost per loaf", "cells": ["Low", "Medium", "High"]},
+   {"label": "Start time", "cells": ["4 am", "6 am", "8 am"]},
+   {"label": "Taste", "cells": ["Best", "Good", "Plain"]}
+  ],
+  "recommended": "Bake in-house",
+  "reason": "lowest cost and best taste, if a baker starts at 4 am"
+ },
+ "chart": {"type": "chart",
+  "unit": "loaves sold per day",
+  "series": [
+   {"label": "Mon", "value": 120}, {"label": "Tue", "value": 135}, {"label": "Wed", "value": 128},
+   {"label": "Thu", "value": 150}, {"label": "Fri", "value": 210}, {"label": "Sat", "value": 320}
+  ],
+  "callout": "Sat",
+  "source": "till report, one sample week", "limit": {"value": 200, "label": "200 loaves: what the oven bakes in a day"}
+ },
+ "staircase": {"type": "staircase",
+  "steps": [
+   {"label": "One oven", "adds": "Bread for the street"},
+   {"label": "Two ovens", "adds": "Cakes to order", "undo": true},
+   {"label": "A van", "adds": "Cafe deliveries"},
+   {"label": "A second shop", "adds": "A new part of town"}
+  ],
+  "goal": "Fresh bread in every part of town",
+  "current": 2
+ },
+ "router-map": {"type": "router-map",
+  "input": "A customer orders",
+  "switch": {"label": "Counter clerk", "rule": "reads the order type"},
+  "branches": [
+   {"label": "Shelf", "when": "a standard loaf", "note": "ready now"},
+   {"label": "Bakery", "when": "a custom cake", "note": "two days", "live": true}
+  ],
+  "shared": "One till for every sale"
+ },
+ "decision-tree": {"type": "decision-tree",
+  "question": "Is the lease under budget?",
+  "answers": [
+   {"label": "yes", "question": "Is there foot traffic?", "answers": [
+     {"label": "yes", "outcome": "Open the second shop", "recommended": true},
+     {"label": "no", "outcome": "Deliver from shop one"}
+   ]},
+   {"label": "no", "outcome": "Wait a year"}
+  ]
+ },
+ "debugging-trail": {"type": "debugging-trail",
+  "symptom": "Loaves come out flat",
+  "checks": [
+   {"test": "Oven temperature", "result": "220 C as set", "verdict": "ruled out"},
+   {"test": "Flour batch", "result": "same as last month", "verdict": "ruled out"},
+   {"test": "Yeast date", "result": "expired in May", "verdict": "confirmed"}
+  ],
+  "cause": "The yeast was out of date",
+  "fix": "Check the date on delivery"
+ },
+ "learning-path": {"type": "learning-path",
+  "topics": [
+   {"label": "Weighing", "after": "can follow a recipe", "time": "1 day"},
+   {"label": "Kneading", "after": "can make dough", "time": "1 week"},
+   {"label": "Proofing", "after": "can time a rise", "time": "2 weeks"},
+   {"label": "Scoring", "after": "can shape a loaf", "needs": "Kneading"},
+   {"label": "Baking", "after": "can run the oven alone", "time": "1 month"}
+  ]
+ },
+ "story-spine": {"type": "story-spine",
+  "beats": [
+   {"label": "setup", "text": "Maria ran the bakery alone."},
+   {"label": "trouble", "text": "The morning queue grew out of the door."},
+   {"label": "turn", "text": "She hired a helper for the counter."},
+   {"label": "result", "text": "The queue was gone by eight."},
+   {"label": "meaning", "text": "One hire freed her to bake."}
+  ]
+ },
+ "system-map": {"type": "system-map",
+  "parts": ["Till", "Stock list", "Supplier", "Oven plan", "Bank"],
+  "links": [
+   {"from": "Till", "to": "Stock list", "label": "each sale"},
+   {"from": "Stock list", "to": "Supplier", "label": "reorder"},
+   {"from": "Stock list", "to": "Oven plan", "label": "what to bake"},
+   {"from": "Till", "to": "Bank", "label": "takings"}
+  ],
+  "focal": "Stock list"
+ },
+ "loop": {"type": "loop",
+  "stages": ["Count stock", "Order flour", "Bake", "Sell"],
+  "start": "Monday morning",
+  "end": "the shop closes for a holiday",
+  "gate": "Order flour"
+ },
+ "annotated-screenshot": {"type": "annotated-screenshot",
+  "image": "order-screen.png",
+  "width": 760,
+  "height": 300,
+  "marks": [
+   {"x": 20, "y": 30, "text": "The basket lists each cake"},
+   {"x": 60, "y": 55, "text": "The pickup day is picked here"},
+   {"x": 85, "y": 80, "text": "The pay button", "focal": true}
+  ]
+ },
+ "pipeline": {"type": "pipeline",
+  "input": "Flour and water",
+  "steps": [
+   {"label": "Mix"},
+   {"label": "Proof", "guard": "dough doubled"},
+   {"label": "Shape"},
+   {"label": "Bake", "guard": "crust is brown"}
+  ],
+  "output": "Bread on the shelf"
+ },
+ "fork": {"type": "fork", "question": "Is the file under 5 MB?", "input": "An uploaded photo", "branches": [{"label": "Resize in the browser", "when": "yes, small", "result": "Upload takes 2 seconds", "live": true}, {"label": "Send to the server", "when": "no, large", "result": "Server shrinks it first"}, {"label": "Ask for another file", "when": "not an image", "result": "Upload is refused"}], "shared": "Every photo is saved in the same album"},
+ "cycle": {"type": "cycle", "stages": [{"label": "Write a test", "note": "it fails"}, {"label": "Write the code", "note": "make it pass"}, {"label": "Clean it up", "note": "tests stay green"}, {"label": "Run all tests", "note": "catch breakage"}], "center": "Small safe steps", "exit": {"from": "Run all tests", "label": "Ship when the feature is done"}},
+ "shared-base": {"type": "shared-base", "columns": [{"title": "Old shop", "parts": ["Paper orders", "Hand-counted stock"], "state": "old"}, {"title": "Moving", "parts": ["Tablet orders", "Hand-counted stock"], "state": "mixed"}, {"title": "New shop", "parts": ["Tablet orders", "Live stock", "Online store"], "state": "new"}], "base": "The same recipes, suppliers and customers", "note": "Only the top layers change; the base stays."},
+ "big-number": {"type": "big-number", "value": "87", "unit": "%", "label": "of orders arrive without a phone call", "compare": {"value": "54%", "label": "before the tablet"}, "source": "Shop order log, last year"},
+ "two-routes": {"type": "two-routes", "start": "Idea", "end": "Customer", "long": {"label": "The long way: five hand-offs", "stops": ["Write a brief", "Wait for review", "Redo the draft", "Wait for sign-off", "Hand to sales", "Final check"]}, "short": {"label": "The short way: one owner", "stops": ["Owner decides"]}},
+ "venn": {"type": "venn", "sets": [{"label": "What users want", "items": ["Fast checkout", "Clear prices"]}, {"label": "What we can build", "items": ["Simple forms", "Email receipts"]}], "overlap": "Build this first"},
+ "quadrant": {"type": "quadrant", "x": {"label": "Effort", "low": "Easy", "high": "Hard"}, "y": {"label": "Value", "low": "Low value", "high": "High value"}, "points": [{"label": "Fix the typo", "x": 10, "y": 25}, {"label": "New checkout", "x": 80, "y": 88, "focal": true}, {"label": "Dark mode", "x": 35, "y": 62}, {"label": "Rewrite in a new language", "x": 90, "y": 15}, {"label": "Save the cart", "x": 22, "y": 80}], "names": ["Quick wins", "Big bets", "Fill-ins", "Money pits"]},
+ "nested": {"type": "nested", "rings": [{"label": "The company", "note": "sets the goals"}, {"label": "The team", "note": "plans the work"}, {"label": "The person", "note": "does the task"}]},
+ "converge": {"type": "converge", "center": "The old shop", "forces": [{"label": "Rent goes up", "note": "in the spring"}, {"label": "Ovens wear out", "note": "two are 20 years old"}, {"label": "A new chain opens", "note": "two streets away"}, {"label": "The owner retires"}], "note": "All four arrive in the same year; none causes another."}
+}

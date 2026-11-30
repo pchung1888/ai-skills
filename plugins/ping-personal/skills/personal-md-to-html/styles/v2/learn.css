@@ -1,0 +1,144 @@
+/* Structure for the learning page (class names are listed in docs/visual-variety/round2/PAGE-CONTRACT.md).
+   Neutral colors only, from tokens.css. A look in looks/<name>.css restyles these. */
+.vv-page > header, .vv-page > nav, .vv-page > section, .vv-main > header, .vv-main > nav, .vv-main > section { max-width: 760px; margin-left: auto; margin-right: auto; padding-left: var(--vv-s-4); padding-right: var(--vv-s-4); box-sizing: border-box; }
+.vv-page { overflow-wrap: anywhere; }
+.vv-hero { padding-top: var(--vv-s-7); padding-bottom: var(--vv-s-5); }
+.vv-kicker { margin: 0 0 var(--vv-s-2); font: 600 var(--vv-fs-0) var(--vv-font-mono); text-transform: uppercase; color: var(--vv-muted); }
+.vv-dek { margin: 0; font-size: var(--vv-fs-3); color: var(--vv-muted); max-width: var(--vv-measure); }
+.vv-toc { display: flex; flex-direction: column; gap: var(--vv-s-1); padding-bottom: var(--vv-s-5); font-size: var(--vv-fs-1); }
+.vv-toc a { color: var(--vv-ink); text-decoration: none; padding: var(--vv-s-1) 0; border-bottom: 1px solid var(--vv-line); }
+.vv-toc a:hover { color: var(--vv-accent); }
+.vv-learn { position: relative; padding: var(--vv-s-5) 0 var(--vv-s-6); border-top: 1px solid var(--vv-line); }
+.vv-num { margin: 0; font: 600 var(--vv-fs-1) var(--vv-font-mono); color: var(--vv-muted); }
+.vv-key { margin: var(--vv-s-1) 0 var(--vv-s-4); font: 700 var(--vv-fs-4)/var(--vv-lh-tight) var(--vv-font-display); }
+.vv-q { margin: 0 0 var(--vv-s-2); font-weight: 600; }
+.vv-learn summary { cursor: pointer; font-weight: 600; padding: var(--vv-s-1) 0; }
+.vv-learn summary:focus-visible, .vv-ask button:focus-visible { outline: 2px solid var(--vv-accent); outline-offset: 2px; }
+.vv-learn details > p { margin: var(--vv-s-2) 0 var(--vv-s-2) var(--vv-s-4); }
+.vv-learn .vv-fig { margin: 0 0 var(--vv-s-4); }
+.vv-learn .vv-idea { max-width: var(--vv-measure); }
+.vv-myth { margin: var(--vv-s-4) 0; padding: var(--vv-s-3) var(--vv-s-4); border: 1px solid var(--vv-line); border-radius: var(--vv-radius); background: var(--vv-surface); }
+.vv-wrong { margin: 0 0 var(--vv-s-2); color: var(--vv-muted); text-decoration: line-through; }
+.vv-right { margin: 0; }
+.vv-probe { margin: var(--vv-s-4) 0; display: grid; gap: var(--vv-s-2); }
+.vv-check { margin: var(--vv-s-4) 0; padding-left: var(--vv-s-5); }
+.vv-ask { margin-top: var(--vv-s-5); display: grid; gap: var(--vv-s-2); }
+.vv-ask label { font-weight: 600; font-size: var(--vv-fs-1); }
+.vv-ask textarea { width: 100%; min-height: 4.5em; box-sizing: border-box; padding: var(--vv-s-2) var(--vv-s-3); font: var(--vv-fs-1)/var(--vv-lh-body) var(--vv-font-body); color: var(--vv-ink); background: var(--vv-surface); border: 1px solid var(--vv-line); border-radius: var(--vv-radius); }
+.vv-ask button { justify-self: start; font: 600 var(--vv-fs-1) var(--vv-font-body); padding: var(--vv-s-2) var(--vv-s-4); border: 1px solid var(--vv-line); border-radius: var(--vv-radius); background: var(--vv-surface); color: var(--vv-ink); cursor: pointer; }
+.vv-ask-status { margin: 0; min-height: 1.2em; font-size: var(--vv-fs-0); color: var(--vv-muted); }
+@media (max-width: 480px) { .vv-learn figure.vv-fig { padding: var(--vv-s-2); } }
+
+/* Lines and borders that reach 3:1 against the figure background; the accent keeps the live path. */
+.vv-learn { --vv-stroke-soft: color-mix(in srgb, var(--vv-ink) 55%, var(--vv-bg)); }
+.vv-learn .vv-svg .ln, .vv-learn .vv-svg .faint { stroke: var(--vv-stroke-soft); }
+.vv-learn .vv-svg .hd { fill: var(--vv-stroke-soft); }
+.vv-learn .vv-s3 g:not(.focal) > .bx { stroke: var(--vv-stroke-soft); }
+.vv-learn .vv-s3 g:not(.focal) > .dot { fill: var(--vv-stroke-soft); }
+.vv-learn .vv-svg .pill { stroke: var(--vv-stroke-soft); }
+.vv-learn .vv-svg .vn, .vv-learn .vv-svg .fld { stroke: var(--vv-stroke-soft); }
+/* Wide screens: the figure breaks out of the text column so its labels render near 1:1 or larger. */
+@media (min-width: 1000px) {
+  .vv-learn .vv-fig { width: 960px; max-width: calc(100vw - 48px); box-sizing: border-box; margin-left: 50%; transform: translateX(-50%); }
+  .vv-learn .vv-fig.vv-alt { width: 880px; }
+}
+/* Phones: a figure with a 320 wide drawing swaps to it; the others scroll sideways at a readable scale. */
+@media (max-width: 699px) {
+  .vv-learn .vv-fig:not(.vv-has-narrow) { overflow-x: auto; }
+  .vv-learn .vv-fig:not(.vv-has-narrow) .vv-svg { min-width: 760px; }
+  .vv-learn .vv-fig:not(.vv-has-narrow)::before { content: "Swipe to see the whole diagram"; display: block; margin-bottom: var(--vv-s-2); font: var(--vv-fs-0) var(--vv-font-mono); color: var(--vv-muted); }
+  .vv-learn .vv-has-narrow .vv-wide, .vv-learn .vv-has-narrow .vv-ctl { display: none; }
+  .vv-learn .vv-has-narrow .vv-narrow { display: block; max-width: 440px; margin: 0 auto; }
+}
+.vv-learn .vv-svg .ln.heavy { stroke: var(--vv-ink); }
+/* Phone drawing text sizes. The selector is long on purpose: a look sets a note size for every drawing, and this must win. */
+html body .vv-learn .vv-fig .vv-svg.vv-narrow .tx, html body .vv-learn .vv-fig .vv-svg.vv-narrow .ot, html body .vv-learn .vv-fig .vv-svg.vv-narrow .qn { font-size: 16px; }
+html body .vv-learn .vv-fig .vv-svg.vv-narrow .nt { font-size: 14.5px; }
+html body .vv-learn .vv-fig .vv-svg.vv-narrow .mk { font-size: 17.5px; }
+html body .vv-learn .vv-fig .vv-svg.vv-narrow .sm { font-size: 15px; }
+html body .vv-learn .vv-fig .vv-svg.vv-narrow .bl { font-size: 21px; }
+.vv-learn .vv-fig + .vv-key { margin-top: var(--vv-s-4); }
+.vv-svg g:not(.focal) > .bx.bf { fill: var(--vv-ink-4); }
+.vv-svg g:not(.focal) > .bx.af { fill: var(--vv-accent-soft); }
+/* Text on an accent fill is the accent ink, whatever note color a look sets. */
+html body .vv-learn .vv-s3 .focal .nt, html body .vv-learn .vv-s3 .focal .tx, html body .vv-learn .vv-s3 .focal .in { fill: var(--vv-accent-ink); }
+
+/* Round 4 reader modes. Nothing here hides content; only the Pop quiz keeps its answers in closed details. */
+.vv-reader { margin: var(--vv-s-2) 0 0; font: 600 var(--vv-fs-0) var(--vv-font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--vv-muted); }
+.vv-note-h { margin: 0 0 var(--vv-s-1); font: 600 var(--vv-fs-0) var(--vv-font-mono); text-transform: uppercase; color: var(--vv-muted); }
+.vv-code { margin: var(--vv-s-3) 0; padding: var(--vv-s-3); overflow-x: auto; font: var(--vv-fs-1)/1.5 var(--vv-font-mono); background: var(--vv-surface); border: 1px solid var(--vv-line); border-radius: var(--vv-radius); }
+.vv-quiz { max-width: 760px; margin: var(--vv-s-7) auto; padding: var(--vv-s-5) var(--vv-s-4); box-sizing: border-box; border-top: 2px solid var(--vv-accent); }
+.vv-quiz ol { padding-left: var(--vv-s-5); }
+.vv-quiz li { margin-bottom: var(--vv-s-4); }
+.vv-quiz-q { margin: 0 0 var(--vv-s-1); font-weight: 600; }
+.vv-quiz summary { cursor: pointer; color: var(--vv-accent); font-weight: 600; }
+.vv-step-n { font-family: var(--vv-font-mono); color: var(--vv-accent); }
+.vv-stepbox { display: grid; gap: var(--vv-s-2); margin: var(--vv-s-4) 0; padding: var(--vv-s-3) var(--vv-s-4); border: 1px solid var(--vv-line); border-radius: var(--vv-radius); background: var(--vv-surface); }
+.vv-stepbox p { margin: 0; }
+.vv-fails, .vv-rollback { padding: var(--vv-s-2) var(--vv-s-3); border-left: 3px solid var(--vv-warn); background: var(--vv-ink-4); }
+.vv-rollback { border-left-color: var(--vv-muted); }
+/* The html-plan kit inside a v2 page: its parts take the v2 colors and fonts, and the v2 layout keeps its width. */
+.vv-page { --paper: var(--vv-bg); --card: var(--vv-surface); --sunk: var(--vv-ink-4); --ink: var(--vv-ink); --ink-2: var(--vv-muted); --ink-3: var(--vv-muted);
+  --line: var(--vv-line); --line-2: var(--vv-line); --accent: var(--vv-accent); --accent-soft: var(--vv-accent-soft);
+  --blue: var(--vv-muted); --blue-soft: var(--vv-ink-4); --purple: var(--vv-muted); --purple-soft: var(--vv-ink-4);
+  --serif: var(--vv-font-display); --sans: var(--vv-font-body); --mono: var(--vv-font-mono); }
+html:has(> body.vv-page) { background: var(--vv-bg); }
+/* Kit pages keep html-plan's left padding for its Contents rail (body.has-toc, 1180 px and up); below that no side padding. */
+body.vv-page.vv-mode-present, body.vv-page.vv-mode-draft, body.vv-page.vv-mode-runbook { padding-top: 0; padding-right: 0; padding-bottom: var(--vv-s-9); }
+@media (max-width: 1179px) { body.vv-page.vv-mode-present, body.vv-page.vv-mode-draft, body.vv-page.vv-mode-runbook { padding-left: 0; } }
+/* The revision kit narrows the page by a gutter for its toolbar on the left; push the page right so the toolbar sits in it. */
+html[data-rev-mounted] body.vv-page > main.vv-main { margin-left: auto; }
+/* Inside a look's idea grid, code and its Copy bar span the full row: the code scrolls inside its box, Copy stays a small button. */
+/* Inside a look's idea grid, code, html-plan blocks, asks, step boxes and lists take a full row: the code scrolls
+   inside its box and Copy stays a small button. */
+html body .vv-learn > :is(.vv-code, .sc-copybar, .code-eyebrow, .vv-list, .vv-stepbox, doc-ask, doc-code, doc-note, doc-mock, doc-flow, doc-calls, doc-machine) {
+  grid-column: 1 / -1; grid-area: auto / 1 / auto / -1; min-width: 0; max-width: 100%; align-self: start; }
+html body .vv-page .vv-code { overflow-x: auto; }
+html body .vv-page .sc-copy { height: auto; width: auto; align-self: auto; }
+.vv-page > main.vv-main { max-width: none; margin: 0; padding: 0; }
+.vv-page .theme-btn { display: none; }
+.vv-main details.lvl > summary h2 { margin: var(--vv-s-7) 0 var(--vv-s-4); }
+/* Kit pages: html-plan's Contents rail takes the left 260 px. The column widens into the space right of it, and a
+   figure stays inside its idea (no break-out), so nothing is drawn under the rail. The revision kit's own body
+   padding must not undo the rail's. */
+@media (min-width: 1180px) {
+  html body.vv-page.has-toc { padding-left: 260px; }
+  body.has-toc .vv-main > section, body.has-toc .vv-main > header, body.has-toc .vv-foot { max-width: 1000px; }
+  body.has-toc .vv-learn .vv-fig, body.has-toc .vv-learn .vv-fig.vv-alt { width: auto; max-width: 100%; margin-left: 0; transform: none; }
+}
+/* A runbook Done checkbox is one light row, not a decision card; its question stays in the markup for Respond. */
+.vv-stepbox doc-ask.vv-done { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+.vv-stepbox doc-ask.vv-done::before, .vv-stepbox doc-ask.vv-done::after, .vv-stepbox doc-ask.vv-done > p { display: none; }
+.vv-stepbox doc-ask.vv-done label { display: inline-flex; gap: var(--vv-s-2); align-items: center; margin: 0; padding: 0; border: 0; background: none; font-weight: 600; }
+/* Open notes (div.vv-note): the h4 question reads as a label above its answer; there is nothing to open or close. */
+html body .vv-learn .vv-probe .vv-note-q { cursor: default; margin: 0; padding: 0;
+  font: 600 1.125rem/var(--vv-lh-tight) var(--vv-font-display); color: var(--vv-ink); }
+html body .vv-learn .vv-probe .vv-note > p { margin: var(--vv-s-1) 0 0; }
+.vv-list { max-width: var(--vv-measure); margin: 0 0 var(--vv-s-4); padding-left: var(--vv-s-5); }
+.vv-quiz > h2 { font: 700 var(--vv-fs-5)/var(--vv-lh-tight) var(--vv-font-display); }
+.vv-foot { max-width: 760px; margin: var(--vv-s-7) auto 0; padding: var(--vv-s-4); box-sizing: border-box; border-top: 1px solid var(--vv-line); font-size: var(--vv-fs-1); color: var(--vv-muted); }
+.vv-foot p { margin: 0 0 var(--vv-s-2); }
+.vv-page .code-eyebrow { margin: var(--vv-s-3) 0 0; font: 600 var(--vv-fs-0) var(--vv-font-mono); color: var(--vv-muted); }
+.vv-page .code-eyebrow + .vv-code { margin-top: var(--vv-s-1); }
+/* Label floor: a wide drawing is 760 units wide, so in a figure box narrower than that its 11 px notes shrink below
+   11 px (a look's grid column, a tablet). There the figure shows its phone drawing, or keeps a type with none at
+   full size, scrolling sideways. Phones: a phone drawing is never drawn narrower than 300 px. */
+.vv-learn .vv-fig { container-type: inline-size; }
+@container (max-width: 759px) {
+  .vv-learn .vv-has-narrow > .vv-wide { display: none; }
+  .vv-learn .vv-has-narrow > .vv-narrow { display: block; max-width: 440px; margin: 0 auto; }
+  .vv-learn .vv-has-narrow > .vv-ctl { display: none; }
+}
+.vv-learn .vv-fig:not(.vv-has-narrow) { overflow-x: auto; }
+@container (max-width: 759px) { .vv-learn .vv-fig:not(.vv-has-narrow) > .vv-svg { min-width: 760px; } }
+@media (max-width: 699px) {
+  .vv-learn .vv-has-narrow { overflow-x: auto; }
+  /* The phone drawing fills its figure: the figure reaches 12 px into the side padding and keeps 4 px of its own,
+     so the drawing is wide enough for 11 px labels without being wider than its box. */
+  html body .vv-learn .vv-fig.vv-has-narrow { margin-left: -12px; margin-right: -12px; padding-left: 4px; padding-right: 4px; width: auto; max-width: none; }
+  html body .vv-learn .vv-has-narrow > .vv-narrow { width: 100%; max-width: 440px; }
+}
+/* Kit pages: the Respond sheet sits above the revision toolbar; section headings show no "#" anchor or "+" button
+   (each section already ends with its comment box). */
+.vv-page .sc-sheet { z-index: 2147483600; }
+.vv-page details.lvl > summary h2 > .anchor, .vv-page details.lvl > summary h2 > .nw-cbtn { display: none; }

@@ -7,24 +7,26 @@ export const GREEN = '#3fb950', BLUE = '#58a6ff', YELLOW = '#d29922', ORANGE = '
 // What args sees: bound tracker paths of this session, the clock, and this plugin's folder ($.plugin.root).
 export type Ctx = { bound: string[]; nowMs: number; root: string }
 
-// cmd = the command name without plugin prefix; null = no command (Goals / Agents open their pane instead).
+// cmd = the command name without plugin prefix; null = no command (Status and Explain open their pane instead).
 // plugin = the plugin that owns cmd (default ping-personal). needs 'goal' = hidden until a goal is bound.
-// mode = an HTSW-row button: 'pane' opens the Explanation pane, the others run that htsw mode in it.
-export type Action = { key: string; label: string; color?: string; cmd: string | null; plugin?: string; needs?: 'goal'; mode?: 'pane' | 'simple' | 'explain' | 'kid' | 'deep' | 'motion'; args: (c: Ctx) => string }
+export type Action = { key: string; label: string; color?: string; cmd: string | null; plugin?: string; needs?: 'goal'; args: (c: Ctx) => string }
 
-// The band's Action row.
+// The band's Action row (0.52, D11): a noun opens a view (Status, Explain); a verb runs a command.
 export const ACTIONS: Action[] = [
-  { key: 'handoff', label: 'Handoff', color: GREEN, cmd: 'personal-handoff', args: c => ['--unattended', ...c.bound.filter(argSafe)].join(' ') },
-  // Plan: html-plan page for the first bound goal, in the arc skin (DEC-12); pack only inlines files near the page.
-  { key: 'plan', label: 'Plan', color: PURPLE, cmd: 'html-plan', plugin: 'html-plan', needs: 'goal',
-    args: c => `${planSlug(c.bound)} -- plan for the goal tracker ${c.bound[0]}. Style: copy ${c.root}/assets/html-plan-arc.css next to the page and link it after htmlplan.css.` },
+  // Status: the Status pane (run card, subagents, Goals list, Plan).
+  { key: 'status', label: 'Status', color: CYAN, cmd: null, args: () => '' },
+  // Explain: the Explanation pane (Simple, Explain, Kid, Deep HTML, Motion).
+  { key: 'explain', label: 'Explain', color: BLUE, cmd: null, args: () => '' },
   // Next (DEC-10): one independent seat proposes next steps; the owner picks them by clicking.
   { key: 'next', label: 'Next', color: GREEN, cmd: 'personal-next', args: () => 'now' },
-  { key: 'agents', label: 'Agents', color: PINK, cmd: null, args: () => '' },
-  { key: 'goals', label: 'Goals', color: CYAN, cmd: null, args: () => '' },
+  { key: 'handoff', label: 'Handoff', color: GREEN, cmd: 'personal-handoff', args: c => ['--unattended', ...c.bound.filter(argSafe)].join(' ') },
   // Bypass: toggles this session's live bypass (every ask becomes allow; denies still refuse). Label shows the state.
   { key: 'bypass', label: 'Bypass', color: GRAY, cmd: null, args: () => '' },
 ]
+
+// Plan (in the Status pane): html-plan page for the first bound goal, in the arc skin (DEC-12).
+export const PLAN_ACTION: Action = { key: 'plan', label: 'Plan', color: PURPLE, cmd: 'html-plan', plugin: 'html-plan', needs: 'goal',
+  args: c => `${planSlug(c.bound)} -- plan for the goal tracker ${c.bound[0]}. Style: copy ${c.root}/assets/html-plan-arc.css next to the page and link it after htmlplan.css.` }
 
 // The Bypass button's label and color: red whenever asks are skipped, by this button or by the session's own mode.
 // mode = the session's permission mode as the engine last reported it (auto, default, plan, bypassPermissions, ...).
@@ -33,18 +35,6 @@ export function bypassLabel(on: boolean, mode?: string): { label: string; color:
   if (mode === 'bypassPermissions') return { label: 'Bypass ON (session)', color: RED }
   return { label: mode ? `Bypass off (${mode})` : 'Bypass off', color: GRAY }
 }
-
-// The band's HTSW row: the Explanation pane, the four explanation levels and Motion. Each level answers in the pane,
-// from the last question and reply only (quick mode), so nothing is added to the main chat.
-export const HTSW_ACTIONS: Action[] = [
-  { key: 'pane', label: 'Pane', color: CYAN, cmd: null, mode: 'pane', args: () => '' },
-  { key: 'simple', label: 'Simple', color: YELLOW, cmd: null, mode: 'simple', args: () => '' },
-  { key: 'explain', label: 'Explain', color: BLUE, cmd: null, mode: 'explain', args: () => '' },
-  { key: 'kid', label: 'Kid', color: ORANGE, cmd: null, mode: 'kid', args: () => '' },
-  { key: 'deep', label: 'Deep HTML', color: PURPLE, cmd: null, mode: 'deep', args: () => '' },
-  // Motion (DEC-8): a background subagent makes a 30-second Motion film; the pane shows its link.
-  { key: 'motion', label: 'Motion', color: PINK, cmd: null, mode: 'motion', args: () => '' },
-]
 
 // A path passed as a command argument: plain path characters only, never starting with '-',
 // so a crafted folder name cannot add arguments or flags.

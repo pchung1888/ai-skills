@@ -37,6 +37,10 @@ no side effect goes past its cap.
   python log_row.py raise-cap --state-dir D --kind mail --to 400 --note "<the owner's words>"
       -> the owner's answer to a cap question: sets inputs.json caps.<kind> and adds a log/decisions.md row.
          Refused below what is already used.
+  python log_row.py signoff  --state-dir D --file tests/check_grid.py --note "fixture moved; reviewer rhea agreed"
+      -> a log/decisions.md row "check-signoff: <file> sha256:<hash>" for a reviewer-approved coordinator edit of a check.
+  python log_row.py signoff-check --state-dir D --file tests/check_grid.py
+      -> SIGNED (exit 0) only when a sign-off row carries the file's CURRENT hash; any later edit prints UNSIGNED (exit 1).
 Exit 0 = written, 2 = refused, 3 = already logged (a retry of a counted action); send exits with its command's code.
 """
 import argparse
@@ -253,9 +257,42 @@ def baseline(state, paths, none):
     print(f"BASELINED {len(lines)} file(s)")
 
 
+def file_hash(state, path):
+    """sha256 of a repo-relative file (repo root = inputs.json repoPath, relative to the state folder), or None."""
+    full = os.path.join(state, str(inputs_of(state).get("repoPath", "")), path)
+    if not os.path.isfile(full):
+        return None
+    with open(full, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def signoff(state, path, note):
+    """A reviewer-approved coordinator edit of a check file: one log/decisions.md row bound to the file's hash."""
+    h = file_hash(state, path)
+    if not h:
+        refuse(f"not a file under the repo root: {path}")
+    if not note.strip():
+        refuse('signoff needs --note "<what changed and which reviewer agreed>"')
+    rel = path.replace(os.sep, "/")
+    append_row(os.path.join(state, "log", "decisions.md"), [now_text(), f"check-signoff: {rel} sha256:{h}", "signed", note, "0"])
+    print(f"SIGNED {rel}")
+
+
+def signoff_check(state, path):
+    """Exit 0 when a check-signoff row names this file with its CURRENT hash; a later edit is UNSIGNED (exit 1)."""
+    rel, h = path.replace(os.sep, "/"), file_hash(state, path)
+    rows = statefiles.table_rows(os.path.join(state, "log", "decisions.md"))
+    if h and any(len(r) > 1 and r[1] == f"check-signoff: {rel} sha256:{h}" for r in rows):
+        print(f"SIGNED {rel}")
+        sys.exit(0)
+    print(f"UNSIGNED {rel}: no check-signoff row with its current hash")
+    sys.exit(1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("what", choices=["run", "effect", "send", "usage", "raise-cap", "status", "baseline", "owner", "report"])
+    ap.add_argument("what", choices=["run", "effect", "send", "usage", "raise-cap", "status", "baseline", "owner", "report",
+                                     "signoff", "signoff-check"])
     ap.add_argument("--class", dest="klass", help="owner: one class from statefiles.OWNER_CLASSES. Example: fix")
     ap.add_argument("--skill", default="", help="owner: skill at fault. Example: big-project")
     ap.add_argument("--missed", default="", help="owner: what the run missed, plain words. Example: task table stale since 23:14")
@@ -311,6 +348,10 @@ def main():
         if not a.kind:
             refuse("raise-cap needs --kind")
         raise_cap(a.state_dir, a.kind, a.to, a.note)
+    elif a.what in ("signoff", "signoff-check"):
+        if not a.file:
+            refuse(f"{a.what} needs --file <repo-relative check file>")
+        signoff(a.state_dir, a.file, a.note) if a.what == "signoff" else signoff_check(a.state_dir, a.file)
     else:
         baseline(a.state_dir, a.paths, a.none)
 

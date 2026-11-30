@@ -14,7 +14,7 @@ from pathlib import Path
 
 SKILLS_DIR = Path(__file__).resolve().parents[2]
 REVISION_PY = SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.py"
-DEFAULT_NODE_PATH = "D:/playground/gstack/gstack/node_modules"
+DEFAULT_NODE_PATH = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()  # global npm folder
 
 # Heading text: same words twice, glued, with different case (copy two is upper case).
 PAGE = """<!DOCTYPE html>

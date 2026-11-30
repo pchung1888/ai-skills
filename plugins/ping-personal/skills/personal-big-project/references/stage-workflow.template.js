@@ -18,6 +18,7 @@ const BASE_COMMIT = <BASE_COMMIT>             // Example: "4b8d3b26c1f0a9e7d5c3b
 const EXCLUSIVE_RESOURCES = <EXCLUSIVE_RESOURCES> // Example: "SQL Server, IIS, the test browser"
 const DISKS = <DISKS>                         // Example: "C:,D:"
 const MIN_GB = <MIN_GB>                       // Example: 1
+const IMAGE_CAP = 12 // images one agent may read; a shared frame sheet replaces single frames (a blind seat once read 55)
 const SKILL_DIR = <SKILL_DIR>                 // Example: "C:/Users/<user>/.claude/plugins/cache/ping-personal/ping-personal/<version>/skills/personal-big-project"
 const LOG_ROW = `python "${SKILL_DIR}/scripts/log_row.py"`
 
@@ -38,6 +39,14 @@ Structured result: problems is a JSON array of strings ([] when none, ["x failed
 Never edit the check, limit or list that grades your own task (its check script, a size limit, a frozen case list, an expected-count file), unless your task text says it writes that check, and never write a check-signoff row. If the check is wrong, leave it and put "check wrong: <why>" in problems.
 Do not git commit unless your task says so. Quote done-check output verbatim; never claim pass without it; never fake, mock or hardcode results.
 Stop heavy writes if free disk on ${DISKS} is under ${MIN_GB} GB.
+Process hygiene: never search from a drive root or the filesystem root (no find /, no rg or Get-ChildItem on C:\\ or D:\\); search inside ${REPO_PATH} only. Temporary files go in ${STATE_DIR}/scratch only, never /tmp, $TEMP or another folder. Never run git stash, add, commit, rm or mv unless your task says it commits.
+Images: read at most ${IMAGE_CAP} images; when ${STATE_DIR}/evidence/ holds a frame sheet, read it instead of single frames.
+`
+
+// A blind review seat must not know which setup wrote what, so its header leaves out STATUS.md, the plan and other reviews.
+const BLIND_CTX = `
+Goal: ${GOAL}. The owner is away: never ask questions. Read only the evidence your task text names; never read the run's status file, plan, logs or other reviews.
+Images: read at most ${IMAGE_CAP} images; when the evidence folder holds a frame sheet, read it instead of single frames.
 `
 
 // Effort for worker agents: 'low' when the session runs Fable; undefined (inherit) on Opus.
@@ -72,7 +81,7 @@ const logLine = (task) => `\nThen record it: with the Write tool, write one line
 // Workers once bent their own grading (a raised size limit, a late row in a frozen list), so the verifier
 // first diffs the files the check reads.
 async function verify(task, phase, passLine, check) {
-  const v = await agent(CTX + `\nVERIFIER for ${task}. First list the files this check command runs or reads (scripts it names, and the limits, lists or expected files those scripts load). Run git diff ${BASE_COMMIT} -- <those files> and git status --porcelain -- <those files>. A changed file is allowed when its plan.md section says it writes that check, or when ${STATE_DIR}/log/decisions.md has a row whose decision starts "check-signoff:" and names that file (a coordinator change a reviewer signed off). If ${task} changed one of them otherwise, return passed false with lastLine "CHECK EDITED: <file>" and do not run the check.\nOtherwise run exactly this check command yourself and do not trust anyone's claim: ${check}\nReturn passed true only if it succeeded and printed its pass line (plan.md section "Task ${task}" names it); lastLine is the last line it printed.` + logLine(task), { label: `${task}:verify`, phase, agentType: 'ping-personal:rhea', model: 'sonnet', effort: HELPER_EFFORT, schema: VERIFY })
+  const v = await agent(CTX + `\nVERIFIER for ${task}. First list the files this check command runs or reads (scripts it names, and the limits, lists or expected files those scripts load). Run git diff ${BASE_COMMIT} -- <those files> and git status --porcelain -- <those files>. A changed file is allowed when its plan.md section says it writes that check, or when ${LOG_ROW} signoff-check --state-dir "${STATE_DIR}" --file <that file> prints SIGNED (a coordinator change a reviewer signed off, bound to the file's current hash; any later edit makes it UNSIGNED). If ${task} changed one of them otherwise, return passed false with lastLine "CHECK EDITED: <file>" and do not run the check.\nOtherwise run exactly this check command yourself and do not trust anyone's claim: ${check}\nReturn passed true only if it succeeded and printed its pass line (plan.md section "Task ${task}" names it); lastLine is the last line it printed.` + logLine(task), { label: `${task}:verify`, phase, agentType: 'ping-personal:rhea', model: 'sonnet', effort: HELPER_EFFORT, schema: VERIFY })
   if (!v) return { passed: false, lastLine: '' }
   return passLine ? { passed: v.passed && String(v.lastLine).trim() === passLine, lastLine: v.lastLine } : v
 }
@@ -149,8 +158,9 @@ async function run(task, agentType, phase, model, needs, commits, text, passLine
 // Review step (kind "review" in the spec): a read-only agent such as a critic or judge seat runs inside the
 // stage. It has no Write tool, so it returns its findings and run_state.py saves them to reviews/<id>.md.
 // It passes once it answers (asked twice at most); the findings, not a check, are its output.
-async function reviewStep(task, agentType, phase, text, model) {
-  const ask = (label) => agent(CTX + `\nREVIEW STEP ${task} (plan.md section "Task ${task}"). Read only; change nothing.` + (text ? `\nTask text: ${text}` : '') + `\nEach finding: severity (CRITICAL, HIGH, MEDIUM, LOW), text, closed (true only if the evidence already shows it fixed).`, { label, phase, agentType, model, effort: HELPER_EFFORT, schema: REVIEW })
+async function reviewStep(task, agentType, phase, text, model, blind) {
+  const head = blind ? BLIND_CTX + `\nBLIND REVIEW STEP ${task}. Read only; change nothing.` : CTX + `\nREVIEW STEP ${task} (plan.md section "Task ${task}"). Read only; change nothing.`
+  const ask = (label) => agent(head + (text ? `\nTask text: ${text}` : '') + `\nEach finding: severity (CRITICAL, HIGH, MEDIUM, LOW), text, closed (true only if the evidence already shows it fixed).`, { label, phase, agentType, model, effort: HELPER_EFFORT, schema: REVIEW })
   const f = (await ask(task)) || (await ask(`${task}:retry`))
   return { task, passed: !!f, deferred: false, deferredBy: null, reason: f ? '' : 'review step returned nothing', doneCheckOutput: '', summary: f ? `${f.findings.length} findings` : '', problems: f ? [] : ['review step returned nothing'], findings: f ? f.findings : [] }
 }

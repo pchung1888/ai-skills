@@ -2,10 +2,10 @@
 """Revision mode page tool (Python 3 standard library only).
 
 Usage:
-  python revision.py inject <in.html> --out <out.html> [--default on|off] [--source <name>] [--carry-ids-from <v1.html>]
+  python revision.py inject <in.html> --out <out.html> [--default on|off] [--source <name>] [--carry-ids-from <v1.html>] [--compact]
   python revision.py textcheck <a.html> <b.html>
   python revision.py extract <saved.html> --out <pins.json>
-  python revision.py report <pins.json> <v2.html>
+  python revision.py report <pins.json> <v2.html> [--v1 <saved.html>]
 
 inject stamps data-rev-id on meaningful elements and adds the css, snap and js blocks.
 It never changes a text node and never overwrites its input file.
@@ -15,11 +15,14 @@ report checks a ledger against the v2 page and prints a last line REVISE REPORT 
 It never rewrites the ledger; verdicts it changes to orphaned go to <ledger>.reported.json.
 """
 import argparse
+import base64
+import gzip
 import hashlib
 import json
 import re
 import sys
 from collections import namedtuple
+from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from html.parser import HTMLParser
 from pathlib import Path
@@ -279,10 +282,11 @@ def slugify(heading_text):
     return slug
 
 
-def plan_ids(scan, carry_records=()):
+def plan_ids(scan, carry_records=(), extra_taken_ids=()):
     """Returns ({element_index: new data-rev-id}, retired v1 ids) for each meaningful element that has none yet."""
     taken_ids = {e.attrs["data-rev-id"] for e in scan.element_list if e.attrs.get("data-rev-id")}
     taken_ids.update(record.rev_id for record in carry_records)
+    taken_ids.update(extra_taken_ids)
     highest_number = {}
     for taken_id in taken_ids:
         id_match = ID_PATTERN.match(taken_id)
@@ -293,6 +297,7 @@ def plan_ids(scan, carry_records=()):
     heading_slug_counts = {}
     current_heading_slug = None
     candidate_list = []
+    section_id_by_index = {}
     for element_index, element in enumerate(scan.element_list):
         if element.parent_index in closed_indexes:
             closed_indexes.add(element_index)
@@ -303,6 +308,12 @@ def plan_ids(scan, carry_records=()):
                 repeat_count = heading_slug_counts.get(base_slug, 0) + 1
                 heading_slug_counts[base_slug] = repeat_count
                 current_heading_slug = base_slug if repeat_count == 1 else "%s-%d" % (base_slug, repeat_count)
+        own_section = section_slug(element)
+        section_pin_id = "%s-sec-1" % own_section
+        if own_section and not element.attrs.get("data-rev-id") and section_pin_id not in taken_ids:
+            # a section gets one fixed pin id so "Pin whole section" survives a reload and a rebuild
+            section_id_by_index[element_index] = section_pin_id
+            taken_ids.add(section_pin_id)
         kind = kind_of(scan, element_index)
         if element.tag in CLOSED_SUBTREE_TAGS or "-" in element.tag or kind in CLOSED_SUBTREE_KINDS or is_ui_or_hidden(element):
             closed_indexes.add(element_index)
@@ -322,6 +333,7 @@ def plan_ids(scan, carry_records=()):
         next_number = highest_number.get(key, 0) + 1
         highest_number[key] = next_number
         new_id_by_index[candidate.element_index] = "%s-%s-%d" % (candidate.section, candidate.kind, next_number)
+    new_id_by_index.update(section_id_by_index)
     return new_id_by_index, retired_ids
 
 
@@ -382,20 +394,23 @@ def carry_ids(scan, candidate_list, carry_records):
     return carried_id_by_index, retired_ids
 
 
+def section_slug(element):
+    """Slug of a section element (section or details.lvl with an id, [data-sec], .sec), or "" when it is not one."""
+    class_names = element.class_names()
+    is_section = (
+        (element.tag == "section" and element.attrs.get("id"))
+        or (element.tag == "details" and "lvl" in class_names and element.attrs.get("id"))
+        or "data-sec" in element.attrs
+        or "sec" in class_names
+    )
+    return slugify(element.attrs.get("id") or element.attrs.get("data-sec") or "") if is_section else ""
+
+
 def section_of(scan, element_index):
     for ancestor_index in ancestor_indexes(scan, element_index):
-        ancestor = scan.element_list[ancestor_index]
-        class_names = ancestor.class_names()
-        is_section = (
-            (ancestor.tag == "section" and ancestor.attrs.get("id"))
-            or (ancestor.tag == "details" and "lvl" in class_names and ancestor.attrs.get("id"))
-            or "data-sec" in ancestor.attrs
-            or "sec" in class_names
-        )
-        if is_section:
-            section_name = slugify(ancestor.attrs.get("id") or ancestor.attrs.get("data-sec") or "")
-            if section_name:
-                return section_name
+        section_name = section_slug(scan.element_list[ancestor_index])
+        if section_name:
+            return section_name
     return None
 
 
@@ -414,7 +429,47 @@ def set_html_attribute(page_text, name, value, overwrite):
     return page_text[: html_tag_match.start()] + new_tag + page_text[html_tag_match.end():]
 
 
-def runtime_blocks():
+PACK_MARK = "rev-pack"
+# Compact js block: the browser's DecompressionStream unpacks {css, js}, fills the empty css block and runs the js.
+# window.__revReady is that promise, so a caller can wait for window.__rev. The snap script runs first, so a saved page keeps the empty css block and this loader, never the unpacked code.
+PACK_LOADER = """/* %s: revision.css and revision.js as gzip + base64. Readable copy: revision.py inject without --compact. */
+(function () {
+  var d = document, P = "%s";
+  if (!window.DecompressionStream) {
+    var m = d.createElement("p");
+    m.setAttribute("data-rev-ui", "");
+    m.style.cssText = "position:fixed;bottom:8px;left:8px;padding:6px 10px;background:#fff3cd;color:#333;font:14px sans-serif;z-index:2147483647";
+    m.textContent = "Revision tools need a newer browser (Chrome 80+, Firefox 113+ or Safari 16.4+). The page text is all here.";
+    d.body.appendChild(m);
+    return;
+  }
+  var b = Uint8Array.from(atob(P), function (c) { return c.charCodeAt(0); });
+  window.__revReady = new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).json().then(function (r) {
+    var css = d.querySelector('style[data-rev="css"]');
+    if (css) css.textContent = r.css;
+    var s = d.createElement("script");
+    s.textContent = r.js;
+    d.body.appendChild(s);
+    s.remove();
+  });
+})();"""
+
+
+def pack_js(css_text, js_text):
+    """Returns the compact loader for css_text and js_text; gzip mtime 0 keeps the output byte-stable."""
+    raw = json.dumps({"css": css_text, "js": js_text}, sort_keys=True).encode("utf-8")
+    return PACK_LOADER % (PACK_MARK, base64.b64encode(gzip.compress(raw, 9, mtime=0)).decode("ascii"))
+
+
+def unpack(text):
+    """Returns {"css", "js"} from the compact loader inside text (a js block or a whole page)."""
+    found = re.search(r'/\* %s:.*?P = "([A-Za-z0-9+/=]+)"' % PACK_MARK, text, re.S)
+    if not found:
+        raise ValueError("no %s block in the text" % PACK_MARK)
+    return json.loads(gzip.decompress(base64.b64decode(found.group(1))).decode("utf-8"))
+
+
+def runtime_blocks(compact=False):
     notes = []
     css_file = REVISION_DIR / "revision.css"
     js_file = REVISION_DIR / "revision.js"
@@ -424,14 +479,17 @@ def runtime_blocks():
         notes.append("note: revision.css not found, placeholder injected")
     if not js_file.exists():
         notes.append("note: revision.js not found, placeholder injected")
+    if compact:
+        packed = pack_js(css_text.rstrip("\n"), js_text.rstrip("\n"))
+        return '<style data-rev="css"></style>\n', SNAP_SCRIPT + "\n", '<script data-rev="js">\n%s\n</script>\n' % packed, notes
     css_block = '<style data-rev="css">\n%s\n</style>\n' % css_text.rstrip("\n")
     safe_js = re.sub(r"</(script)", r"<\\/\1", js_text.rstrip("\n"), flags=re.I)
     js_block = '<script data-rev="js">\n%s\n</script>\n' % safe_js
     return css_block, SNAP_SCRIPT + "\n", js_block, notes
 
 
-def insert_blocks(page_text):
-    css_block, snap_block, js_block, notes = runtime_blocks()
+def insert_blocks(page_text, compact=False):
+    css_block, snap_block, js_block, notes = runtime_blocks(compact)
     head_close = re.search(r"</head\s*>", page_text, re.I)
     body_open = re.search(r"<body\b", page_text, re.I)
     css_at = head_close.start() if head_close else (body_open.start() if body_open else 0)
@@ -451,26 +509,137 @@ def insert_blocks(page_text):
     return page_text, notes
 
 
-def inject_page(source_path, default_mode, source_name, carry_path=None):
+META_SUFFIX = ".meta.json"  # sidecar next to the ledger: round, family, nextN and archive of the saved page
+HISTORY_CAP = 10
+
+
+def meta_path_of(ledger_path):
+    return Path(ledger_path).with_suffix(META_SUFFIX)
+
+
+def read_meta(ledger_path):
+    """Returns the ledger sidecar as a dict; a missing or unreadable sidecar means round 1 and an empty archive."""
+    try:
+        meta = json.loads(meta_path_of(ledger_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def page_attr(page_text, name):
+    html_tag_match = re.search(r"<html\b[^>]*>", page_text, re.I)
+    found = re.search(r'\s%s="([^"]*)"' % re.escape(name), html_tag_match.group(0)) if html_tag_match else None
+    return found.group(1) if found else None
+
+
+def archive_targets(archive):
+    targets = set()
+    for item in archive:
+        for selector in (item.get("target") or {}).get("selector") or []:
+            id_match = CSS_SELECTOR_ID_PATTERN.match(str(selector.get("value"))) if isinstance(selector, dict) else None
+            if id_match:
+                targets.add(id_match.group(1))
+    return targets
+
+
+def statuses_block(ledger_path, stamped_text, round_number=None):
+    """Returns the rev-annotations script for every ledger pin; a row with no verdict keeps its stored status, a non-done verdict resets done to new, an orphaned pin is never done.
+    Each verdict is added to the pin history; a pin saved done after an earlier done verdict moves to rev:archive."""
+    rows = json.loads(Path(ledger_path).read_text(encoding="utf-8"))
+    meta = read_meta(ledger_path)
+    doc_match = re.search(r'\sdata-rev-doc="([^"]*)"', stamped_text)
+    source = "urn:rev:" + (doc_match.group(1) if doc_match else "page")
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    closed_round = (round_number or 2) - 1
+    archive = [item for item in meta.get("archive") or [] if isinstance(item, dict)]
+    archived_ids = {item.get("id") for item in archive}
+    item_list = []
+    for row in rows:
+        saved_status = row.get("status") or "new"
+        status = saved_status
+        if row.get("verdict") == "done":
+            status = "done"
+        elif row.get("verdict") and status == "done":
+            status = "new"
+        history = list(row.get("history") or [])
+        earlier_done = any(entry.get("verdict") == "done" for entry in history)
+        if row.get("verdict"):
+            history.append({"round": closed_round, "verdict": row["verdict"], "reason": row.get("reason", ""), "was": saved_status})
+        item = {
+            "id": row["id"], "type": "Annotation", "motivation": "editing", "created": row.get("created") or now, "modified": now,
+            "body": {"type": "TextualBody", "format": "text/plain", "purpose": "editing", "value": row["comment"]},
+            "target": {"source": source, "selector": [
+                {"type": "CssSelector", "value": '[data-rev-id="%s"]' % row["target"]},
+                {"type": "TextQuoteSelector", "exact": row["quote"], "prefix": "", "suffix": ""}]},
+            "rev:kind": row.get("kind", ""), "rev:section": row.get("section", ""), "rev:intent": row.get("intent", ""),
+            "rev:state": "hidden", "rev:status": status,
+            "rev:born": row.get("born") or 1, "rev:history": history[-HISTORY_CAP:],
+        }
+        if row.get("title"):
+            item["body"]["title"] = row["title"]
+        if isinstance(row.get("n"), int):
+            item["rev:n"] = row["n"]
+        if row.get("color"):
+            item["rev:color"] = row["color"]
+        if row.get("size"):
+            item["rev:size"] = row["size"]
+        if saved_status == "done" and earlier_done:
+            if item["id"] not in archived_ids:
+                archive.append(item)
+                archived_ids.add(item["id"])
+            continue
+        item_list.append(item)
+    page = {"@context": ANNOTATION_CONTEXT, "type": "AnnotationPage", "rev:doc": source[len("urn:rev:"):], "items": item_list}
+    if round_number:
+        page["rev:round"] = round_number
+    numbers = [r["n"] for r in rows if isinstance(r.get("n"), int)] + [i["rev:n"] for i in archive if isinstance(i.get("rev:n"), int)]
+    next_n = meta.get("nextN") or (max(numbers) + 1 if numbers else None)
+    if next_n:
+        page["rev:nextN"] = next_n
+    page["rev:archive"] = archive
+    body = json.dumps(page, indent=2, ensure_ascii=False).replace("</", "<\\/")
+    return '<script type="application/ld+json" id="%s">\n%s\n</script>\n' % (ANNOTATIONS_SCRIPT_ID, body)
+
+
+def inject_page(source_path, default_mode, source_name, carry_path=None, statuses_path=None, out_path=None, round_override=None, compact=False):
     original_text = read_page(source_path)
     clean_text = original_text
     for removal_pattern in BLOCK_REMOVAL_PATTERNS:
         clean_text = removal_pattern.sub("", clean_text)
     scan = PageScan(clean_text)
     carry_records = id_records_of(PageScan(read_page(carry_path))) if carry_path else []
-    new_id_by_index, retired_ids = plan_ids(scan, carry_records)
+    ledger_rows, meta, taken_floor = [], {}, set()
+    if statuses_path:
+        ledger_rows = json.loads(Path(statuses_path).read_text(encoding="utf-8"))
+        meta = read_meta(statuses_path)
+        taken_floor = {row["target"] for row in ledger_rows if row.get("target")} | archive_targets(meta.get("archive") or [])
+    new_id_by_index, retired_ids = plan_ids(scan, carry_records, taken_floor)
     stamped_text = clean_text
     for element_index in sorted(new_id_by_index, key=lambda i: scan.element_list[i].insert_offset, reverse=True):
         offset = scan.element_list[element_index].insert_offset
         stamped_text = stamped_text[:offset] + ' data-rev-id="%s"' % new_id_by_index[element_index] + stamped_text[offset:]
-    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(source_path).stem).strip("-") or "page"
+    # the page id names the Save revisions file, so it follows the page being written, not the page read
+    stem = re.sub(r"[^A-Za-z0-9_-]+", "-", Path(out_path or source_path).stem).strip("-") or "page"
     doc_hash = hashlib.sha256(content_text(scan).encode("utf-8")).hexdigest()[:8]
-    stamped_text = set_html_attribute(stamped_text, "data-rev-doc", "%s-%s" % (stem, doc_hash), False)
+    stamped_text = set_html_attribute(stamped_text, "data-rev-doc", "%s-%s" % (stem, doc_hash), True)
+    round_number = None
+    if statuses_path or carry_path:
+        carry_text = read_page(carry_path) if carry_path else ""
+        ledger_round = max([row.get("round") or 1 for row in ledger_rows] + [meta.get("round") or 1])
+        carry_round = int(page_attr(carry_text, "data-rev-round") or 1)
+        round_number = round_override or (ledger_round + 1 if statuses_path else carry_round)
+        family = (page_attr(carry_text, "data-rev-family") or meta.get("family")
+                  or (re.sub(r"[^A-Za-z0-9_-]+", "-", Path(carry_path).stem).strip("-") if carry_path else stem))
+        stamped_text = set_html_attribute(stamped_text, "data-rev-round", str(round_number), True)
+        stamped_text = set_html_attribute(stamped_text, "data-rev-family", family, False)
     stamped_text = set_html_attribute(stamped_text, "data-rev-default", default_mode or "on", default_mode is not None)
     stamped_text = set_html_attribute(
-        stamped_text, "data-rev-source", source_name or Path(source_path).name, source_name is not None
+        stamped_text, "data-rev-source", source_name or Path(source_path).name, True
     )
-    injected_text, notes = insert_blocks(stamped_text)
+    injected_text, notes = insert_blocks(stamped_text, compact)
+    if statuses_path:
+        js_at = injected_text.rfind('<script data-rev="js">')
+        injected_text = injected_text[:js_at] + statuses_block(statuses_path, stamped_text, round_number) + injected_text[js_at:]
     return original_text, injected_text, len(new_id_by_index), notes, retired_ids
 
 
@@ -485,7 +654,7 @@ def command_inject(args):
         print("INJECT FAIL: --out must differ from the input file")
         return 2
     carry_path = Path(args.carry_ids_from).resolve() if args.carry_ids_from else None
-    original_text, injected_text, added_count, notes, retired_ids = inject_page(source_path, args.default, args.source, carry_path)
+    original_text, injected_text, added_count, notes, retired_ids = inject_page(source_path, args.default, args.source, carry_path, args.statuses, out_path, args.round, args.compact)
     difference_offset = compare_content_text(original_text, injected_text)
     if difference_offset is not None:
         print("TEXT DIFF: %d" % difference_offset)
@@ -591,6 +760,10 @@ def command_extract(args):
     id_set = {e.attrs["data-rev-id"] for e in scan.element_list if e.attrs.get("data-rev-id")}
     page_text = content_text(scan)
     ledger_rows = []
+    try:
+        page_round = int(page_attr(read_page(Path(args.saved).resolve()), "data-rev-round") or 1)
+    except ValueError:
+        page_round = 1
     for item in item_list:
         selector_by_type = {s["type"]: s for s in item["target"]["selector"] if isinstance(s, dict) and "type" in s}
         target_id = CSS_SELECTOR_ID_PATTERN.match(selector_by_type["CssSelector"]["value"]).group(1)
@@ -603,15 +776,55 @@ def command_extract(args):
             "quote": quote_selector["exact"],
             "comment": item["body"]["value"],
             "intent": item.get("rev:intent", ""),
+            "n": item.get("rev:n"),
+            "title": item["body"].get("title", ""),
+            "color": item.get("rev:color", ""),
+            "status": item.get("rev:status", "new"),
             "resolved": resolve_pin(quote_selector, target_id, id_set, page_text),
+            "round": page_round, "created": item.get("created", ""), "modified": item.get("modified", ""),
+            "size": item.get("rev:size"), "born": item.get("rev:born") or 1, "history": item.get("rev:history") or [],
         })
     if args.out:  # without --out, extract only validates the block
         with open(Path(args.out).resolve(), "w", encoding="utf-8", newline="") as ledger_file:
             json.dump(ledger_rows, ledger_file, indent=2, ensure_ascii=False)
             ledger_file.write("\n")
         Path(args.out + PINS_IN_SUFFIX).write_text(str(len(ledger_rows)) + "\n", encoding="ascii")
+        meta = {"round": page_round, "family": page_attr(read_page(Path(args.saved).resolve()), "data-rev-family") or "",
+                "nextN": annotation_page.get("rev:nextN"), "archive": annotation_page.get("rev:archive") or []}
+        meta_path_of(Path(args.out).resolve()).write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="")
     print("ANNOTATIONS VALID: %d" % len(ledger_rows))
     return 0
+
+
+def subtree_signatures(scan):
+    """Returns {data-rev-id: signature of the element and everything inside it (tags, attributes, text)}.
+    data-rev-* attributes are left out, so a pin status alone never counts as a change."""
+    part_lists = {}
+    for element_index, element in enumerate(scan.element_list):
+        attrs = sorted((k, v) for k, v in element.attrs.items() if not k.startswith("data-rev"))
+        for owner_index in (element_index, *ancestor_indexes(scan, element_index)):
+            part_lists.setdefault(owner_index, []).append("<%s %r>" % (element.tag, attrs))
+    for owner_index, data in scan.text_chunk_list:
+        if owner_index is not None:
+            for chain_index in (owner_index, *ancestor_indexes(scan, owner_index)):
+                part_lists.setdefault(chain_index, []).append(" ".join(data.split()))
+    return {element.attrs["data-rev-id"]: "".join(part_lists.get(element_index, []))
+            for element_index, element in enumerate(scan.element_list) if element.attrs.get("data-rev-id")}
+
+
+def unproven_done_pins(ledger_rows, v1_scan, v2_scan, ledger_folder):
+    """Done pins whose target is identical in v1 and v2 and whose row names no existing proof screenshot.
+    A style-only change made elsewhere on the page needs that screenshot as its evidence."""
+    v1_signatures, v2_signatures = subtree_signatures(v1_scan), subtree_signatures(v2_scan)
+    unproven = []
+    for row in ledger_rows:
+        target = row["target"]
+        if row["verdict"] != "done" or target not in v1_signatures or target not in v2_signatures:
+            continue
+        proof = row.get("proof")
+        if v1_signatures[target] == v2_signatures[target] and not (proof and (ledger_folder / proof).is_file()):
+            unproven.append(row)
+    return unproven
 
 
 def command_report(args):
@@ -644,6 +857,13 @@ def command_report(args):
             return 1
     v2_scan = PageScan(read_page(Path(args.v2).resolve()))
     v2_ids = {e.attrs["data-rev-id"] for e in v2_scan.element_list if e.attrs.get("data-rev-id")}
+    if args.v1:
+        unproven = unproven_done_pins(ledger_rows, PageScan(read_page(Path(args.v1).resolve())), v2_scan, ledger_path.parent)
+        if unproven:
+            for row in unproven:
+                print("unchanged: pin %s is done but its target %s is the same in v1 and v2; change it, add a proof screenshot, or mark it kept" % (row["id"], row["target"]))
+            print("REVISE REPORT FAIL: %d done pins have no visible change and no proof" % len(unproven))
+            return 1
     ledger_changed = False
     for row in ledger_rows:
         if row["verdict"] != "orphaned" and row["target"] not in v2_ids:
@@ -657,6 +877,9 @@ def command_report(args):
     else:
         Path(str(ledger_path) + REPORTED_SUFFIX).unlink(missing_ok=True)   # a stale file from an earlier run must not survive
     count_by_verdict = {verdict: sum(1 for row in ledger_rows if row["verdict"] == verdict) for verdict in VERDICTS}
+    reopened = sum(1 for row in ledger_rows if row.get("status", "new") == "new" and any(h.get("verdict") == "done" for h in row.get("history") or []))
+    archived = sum(1 for row in ledger_rows if row.get("status") == "done" and any(h.get("verdict") == "done" for h in row.get("history") or []))
+    print("ROUNDS: %d archived, %d reopened" % (archived, reopened))
     print("REVISE REPORT OK: %d pins = %d done, %d kept, %d orphaned" % (
         len(ledger_rows), count_by_verdict["done"], count_by_verdict["kept"], count_by_verdict["orphaned"]))
     return 0
@@ -671,6 +894,9 @@ def build_parser():
     inject_parser.add_argument("--default", choices=["on", "off"])
     inject_parser.add_argument("--source")
     inject_parser.add_argument("--carry-ids-from")
+    inject_parser.add_argument("--statuses", help="ledger JSON; each pin is embedded in the page, done for verdict done")
+    inject_parser.add_argument("--round", type=int, help="round number to stamp; default is the ledger round + 1")
+    inject_parser.add_argument("--compact", action="store_true", help="pack the css and js as gzip + base64 (about 60 percent smaller)")
     inject_parser.set_defaults(handler=command_inject)
     textcheck_parser = subcommands.add_parser("textcheck", help="compare the content text of two pages")
     textcheck_parser.add_argument("first")
@@ -683,6 +909,7 @@ def build_parser():
     report_parser = subcommands.add_parser("report", help="check a ledger against the v2 page")
     report_parser.add_argument("ledger")
     report_parser.add_argument("v2")
+    report_parser.add_argument("--v1", help="the saved post-it page; done pins whose target did not change then need a proof screenshot")
     report_parser.set_defaults(handler=command_report)
     return parser
 

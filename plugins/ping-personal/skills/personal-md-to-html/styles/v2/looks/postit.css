@@ -1,0 +1,229 @@
+/* Look: postit. Each idea is a pinboard. The figure is the big sheet pinned in the middle; the
+   prediction, the reading card, the myth, each probe, the checks and the ask box are separate notes
+   pinned around it on a 12-column board, staggered and tilted a little. Hand lettering is kept for
+   short display text (headlines, the prediction, numbers); anything longer than two lines is set in
+   the reading face. Loads after tokens.css, common.css and learn.css. */
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&display=swap");
+
+body.look-postit {
+  --vv-bg: #ece8dc;
+  --vv-surface: #ffffff;
+  --vv-ink: #23324a;
+  --vv-muted: #535f72;
+  --vv-line: #c9cfd9;
+  --vv-accent: #c23b26;
+  --vv-accent-ink: #ffffff;
+  --vv-marker: #ffe066;
+  --pi-board: #e2dccb;
+  --pi-note: #fff1a6;
+  --pi-pink: #ffd9cf;
+  --pi-green: #dcefcf;
+  --pi-tape: rgba(214, 196, 150, .55);
+  --pi-shadow: 0 1px 2px rgba(35, 50, 74, .12), 0 8px 18px rgba(35, 50, 74, .12);
+  --vv-accent-soft: color-mix(in srgb, var(--vv-accent) 14%, var(--vv-surface));
+  --vv-ink-2: color-mix(in srgb, var(--vv-ink) 60%, var(--vv-surface));
+  --vv-ink-3: color-mix(in srgb, var(--vv-ink) 32%, var(--vv-surface));
+  --vv-ink-4: color-mix(in srgb, var(--vv-ink) 8%, var(--vv-surface));
+  --vv-font-display: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+  --vv-font-body: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --pi-hand: "Caveat", "Segoe Print", "Bradley Hand", cursive;
+  font-size: 17px;
+  overflow-x: clip;
+}
+@media (prefers-color-scheme: dark) {
+  /* Chalkboard: green-black board, chalk ink, notes in muted paper tones. */
+  body.look-postit {
+    --vv-bg: #17211f;
+    --vv-surface: #22302d;
+    --vv-ink: #eef3ea;
+    --vv-muted: #a9b8b2;
+    --vv-line: #3d5451;
+    --vv-accent: #ffb86b;
+    --vv-accent-ink: #1d2b2a;
+    --vv-marker: #6b5a12;
+    --pi-board: #1e2a27;
+    --pi-note: #4d4520;
+    --pi-pink: #4f2f2a;
+    --pi-green: #2c4330;
+    --pi-tape: rgba(238, 243, 234, .18);
+    --pi-shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 10px 22px rgba(0, 0, 0, .35);
+  }
+}
+
+.look-postit ::selection { background: var(--vv-marker); color: var(--vv-ink); }
+.look-postit :focus-visible { outline: 2px solid var(--vv-accent); outline-offset: 3px; }
+/* Reset the neutral frame from learn.css that this look replaces. */
+.look-postit .vv-learn { border-top: 0; }
+.look-postit .vv-predict, .look-postit .vv-myth { border: 0; border-radius: 0; background: none; margin: 0; }
+.look-postit .vv-probe, .look-postit .vv-check, .look-postit .vv-ask { margin: 0; }
+.look-postit .vv-learn .vv-fig { margin-top: 0; margin-bottom: 0; }
+.look-postit .vv-hero, .look-postit .vv-toc, .look-postit .vv-sec { max-width: 1160px; margin-inline: auto; padding-inline: 20px; box-sizing: border-box; }
+
+/* Hero: hand-lettered title with a marker swipe under the words. */
+.look-postit .vv-hero { padding-top: 56px; padding-bottom: 8px; }
+.look-postit .vv-kicker { display: none; }
+.look-postit .vv-hero h1 {
+  font: 700 clamp(2.6rem, 7vw, 4.8rem)/1.02 var(--pi-hand); margin: 0 0 16px; max-width: 18ch; text-wrap: balance;
+  text-decoration: underline; text-decoration-color: var(--vv-marker); text-decoration-thickness: .32em;
+  text-underline-offset: -.12em; text-decoration-skip-ink: none;
+}
+.look-postit .vv-dek { font-size: 1.125rem; max-width: 56ch; color: var(--vv-muted); margin: 0; }
+
+/* Contents: a row of small notes. */
+.look-postit .vv-toc { display: flex; flex-direction: row; flex-wrap: wrap; gap: 14px; padding-top: 28px; padding-bottom: 8px; }
+.look-postit .vv-toc a {
+  flex: 1 1 220px; padding: 12px 14px; background: var(--pi-note); color: var(--vv-ink); text-decoration: none; border-bottom: 0;
+  font: 600 1rem/1.35 var(--vv-font-body); box-shadow: var(--pi-shadow); transform: rotate(-1deg);
+}
+.look-postit .vv-toc a:nth-child(2n) { transform: rotate(1.2deg); background: var(--pi-pink); }
+.look-postit .vv-toc a:nth-child(3n) { background: var(--pi-green); }
+/* Section heading: clearly larger than an idea headline. */
+.look-postit .vv-sec > h2, .look-postit .vv-sec > details.lvl > summary > h2, .look-postit .vv-quiz > h2 { font: 700 clamp(2.8rem, 5.4vw, 3.8rem)/1.05 var(--pi-hand); margin: 64px 0 8px; }
+
+/* The board. */
+.look-postit .vv-learn {
+  position: relative; background: var(--pi-board); border-radius: 6px; padding: 40px 20px 28px; margin: 32px 0 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--vv-ink) 10%, transparent);
+}
+.look-postit .vv-num { position: absolute; top: 8px; left: 18px; margin: 0; font: 700 2.4rem/1 var(--pi-hand); color: var(--vv-accent); }
+
+/* Every note: paper, a pin, a shadow, a small tilt. */
+.look-postit .vv-predict, .look-postit .vv-idea, .look-postit .vv-myth, .look-postit .vv-breaks,
+.look-postit .vv-whynot, .look-postit .vv-check, .look-postit .vv-ask {
+  position: relative; padding: 18px 18px 16px; box-shadow: var(--pi-shadow); color: var(--vv-ink);
+}
+.look-postit .vv-predict::before, .look-postit .vv-idea::before, .look-postit .vv-myth::before, .look-postit .vv-breaks::before,
+.look-postit .vv-whynot::before, .look-postit .vv-check::before, .look-postit .vv-ask::before {
+  content: ""; position: absolute; top: -7px; left: 50%; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--vv-accent) 55%, #fff), var(--vv-accent) 60%);
+  box-shadow: 0 2px 3px rgba(0, 0, 0, .3);
+}
+
+/* Headline: written on the board, highlighted. */
+.look-postit .vv-key {
+  margin: 0; font: 700 clamp(1.6rem, 2.8vw, 2.1rem)/1.15 var(--pi-hand); max-width: 34ch; text-wrap: balance;
+  text-decoration: underline; text-decoration-color: var(--vv-marker); text-decoration-thickness: .42em;
+  text-underline-offset: -.22em; text-decoration-skip-ink: none;
+}
+
+/* The big sheet: the figure, taped. Its 52 px top padding is the zone a note may overlap. */
+.look-postit .vv-fig { position: relative; border: 0; border-radius: 2px; padding: 52px 18px 18px; box-shadow: var(--pi-shadow); background: var(--vv-surface); }
+.look-postit .vv-fig::after { content: ""; position: absolute; top: -10px; left: 24px; width: 90px; height: 22px; background: var(--pi-tape); transform: rotate(-4deg); }
+.look-postit .vv-fig .vv-svg { max-width: 960px; margin-inline: auto; }
+
+/* The prediction: a yellow sticky note in hand lettering. */
+.look-postit .vv-predict { background: var(--pi-note); transform: rotate(1.4deg); z-index: 2; }
+.look-postit .vv-q { margin: 0 0 8px; font: 700 1.45rem/1.15 var(--pi-hand); }
+.look-postit .vv-predict summary { display: inline-block; cursor: pointer; list-style: none; padding: 4px 0; font: 700 1rem var(--vv-font-body); color: var(--vv-accent); text-decoration: underline; text-underline-offset: 3px; }
+.look-postit .vv-predict summary::-webkit-details-marker { display: none; }
+.look-postit .vv-predict details p { margin: 6px 0 0; }
+
+/* Reading card: white index card in the reading face. */
+.look-postit .vv-idea { margin: 0; background: var(--vv-surface); transform: rotate(-.6deg); line-height: 1.55; text-wrap: pretty; }
+
+/* Myth: pink note, reading face; the wrong belief scratched out. */
+.look-postit .vv-myth { background: var(--pi-pink); transform: rotate(.8deg); }
+.look-postit .vv-wrong { margin: 0 0 8px; color: var(--vv-muted); text-decoration: line-through; text-decoration-color: var(--vv-accent); text-decoration-thickness: 2px; }
+.look-postit .vv-wrong::before { content: "Myth: "; font-weight: 700; color: var(--vv-ink); display: inline-block; margin-right: 4px; }
+.look-postit .vv-right { margin: 0; font-weight: 600; }
+
+/* Probes: two separate cards, reading face. */
+.look-postit .vv-probe { display: contents; }
+.look-postit .vv-breaks, .look-postit .vv-whynot { background: var(--vv-surface); }
+.look-postit .vv-breaks { transform: rotate(-1deg); }
+.look-postit .vv-whynot { transform: rotate(.7deg); }
+.look-postit .vv-probe .vv-note-q { cursor: pointer; font-weight: 700; line-height: 1.35; }
+.look-postit .vv-probe .vv-note p { margin: 10px 0 0; }
+
+/* Check yourself: a lined card with hand-circled numbers. */
+.look-postit .vv-check { margin: 0; list-style: none; counter-reset: pc; display: grid; gap: 10px; align-content: start; background: var(--vv-surface); transform: rotate(.4deg); }
+.look-postit .vv-check li { counter-increment: pc; position: relative; padding: 6px 4px 6px 42px; }
+.look-postit .vv-check li::before {
+  content: counter(pc); position: absolute; left: 0; top: 2px; width: 28px; height: 28px; border: 2px solid var(--vv-accent);
+  border-radius: 50% 45% 52% 48%; display: grid; place-items: center; font: 700 1rem/1 var(--vv-font-body); color: var(--vv-accent);
+}
+.look-postit .vv-check summary { cursor: pointer; font-weight: 600; }
+.look-postit .vv-check details p { margin: 6px 0 0; color: var(--vv-muted); }
+
+/* Ask box: green note. */
+.look-postit .vv-ask { background: var(--pi-green); display: grid; gap: 8px; transform: rotate(-.5deg); }
+.look-postit .vv-ask label { font: 700 1.35rem/1.1 var(--pi-hand); }
+.look-postit .vv-ask textarea { box-sizing: border-box; width: 100%; min-height: 72px; padding: 10px; font: inherit; color: var(--vv-ink); background: color-mix(in srgb, var(--vv-surface) 70%, transparent); border: 1px solid var(--vv-line); border-radius: 2px; }
+.look-postit .vv-ask button { justify-self: start; padding: 8px 16px; font: 700 1rem var(--vv-font-body); color: var(--vv-accent-ink); background: var(--vv-accent); border: 0; border-radius: 4px; cursor: pointer; }
+.look-postit .vv-ask-status { margin: 0; font-size: .875rem; color: var(--vv-muted); }
+
+/* Desktop board: prediction and headline across the top, the big sheet in the middle, notes pinned
+   in a staggered row below. Each element owns one area, so nothing shares a cell. */
+@media (min-width: 1000px) {
+  .look-postit .vv-learn {
+    grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 24px; row-gap: 26px; padding: 44px 32px 32px;
+    grid-template-areas:
+      "pred pred pred pred pred key key key key key key key"
+      "fig fig fig fig fig fig fig fig fig fig fig fig"
+      "alt alt alt alt alt alt alt alt alt alt alt alt"
+      "idea idea idea idea idea myth myth myth myth brk brk brk"
+      "chk chk chk chk why why why why ask ask ask ask";
+  }
+  .look-postit .vv-predict { grid-area: pred; align-self: end; margin-bottom: -32px; }
+  .look-postit .vv-key { grid-area: key; align-self: center; padding-left: 12px; }
+  .look-postit .vv-fig { grid-area: fig; }
+  .look-postit .vv-learn .vv-fig.vv-alt { grid-area: alt; width: auto; transform: none; margin: 0 6%; }
+  .look-postit .vv-idea { grid-area: idea; align-self: start; }
+  .look-postit .vv-myth { grid-area: myth; align-self: start; margin-top: 18px; }
+  .look-postit .vv-breaks { grid-area: brk; align-self: start; }
+  .look-postit .vv-check { grid-area: chk; align-self: start; }
+  .look-postit .vv-whynot { grid-area: why; align-self: start; margin-top: 14px; }
+  .look-postit .vv-ask { grid-area: ask; align-self: start; }
+  /* learn.css centers a 960 px figure with a transform; on the board the sheet fills its row instead. */
+  .look-postit .vv-learn .vv-fig { width: auto; max-width: none; margin-left: 0; transform: none; }
+}
+@media (max-width: 999px) {
+  .look-postit .vv-predict { margin-bottom: -36px; justify-self: end; max-width: 92%; }
+  .look-postit .vv-learn { padding-top: 48px; }
+}
+
+/* Diagram interior. Marker on paper: ink outlines, round joins, the focal box filled with the highlighter.
+   The selectors start with body.look-postit .vv-learn .vv-svg so they outrank the neutral learn.css
+   strokes. Lines keep 3:1 and labels 4.5:1 against the figure; the accent stays on the focal part. */
+body.look-postit {
+  --d-box: var(--vv-surface); --d-box-line: var(--vv-ink); --d-box-w: 1.75px; --d-rx: 4px;
+  --d-line: var(--vv-ink-2); --d-line-w: 2px;
+  --d-text: var(--vv-ink); --d-font: var(--vv-font-body); --d-tx-w: 500;
+  --d-note: var(--vv-muted); --d-note-font: var(--vv-font-body); --d-note-size: 12px;
+  --d-focal: var(--vv-marker); --d-focal-line: var(--vv-ink); --d-focal-ink: var(--vv-ink);
+  --d-pill: var(--pi-note); --d-pill-line: transparent;
+  --d-vn1: var(--pi-pink); --d-vn2: var(--pi-note); --d-vn3: var(--pi-green); --d-vn-op: .75;
+  --d-ov: var(--vv-marker); --d-ov-op: .95;
+  --d-num-font: "Segoe UI", system-ui, sans-serif;
+}
+body.look-postit .vv-learn .vv-svg .bx { fill: var(--d-box); stroke: var(--d-box-line); stroke-width: var(--d-box-w); stroke-linejoin: round; }
+body.look-postit .vv-learn .vv-svg rect.bx, body.look-postit .vv-learn .vv-svg rect.pill { rx: var(--d-rx); ry: var(--d-rx); }
+body.look-postit .vv-learn .vv-svg .ln { stroke: var(--d-line); stroke-width: var(--d-line-w); stroke-linecap: round; }
+body.look-postit .vv-learn .vv-svg .ln.heavy { stroke: var(--vv-ink); stroke-width: calc(var(--d-line-w) + 1px); }
+body.look-postit .vv-learn .vv-svg .hd, body.look-postit .vv-learn .vv-svg .dot { fill: var(--d-line); }
+body.look-postit .vv-learn .vv-svg .tx, body.look-postit .vv-learn .vv-svg .ot, body.look-postit .vv-learn .vv-svg text.in { fill: var(--d-text); font-family: var(--d-font); font-weight: var(--d-tx-w); }
+body.look-postit .vv-learn .vv-svg .bd { font-weight: 700; }
+body.look-postit .vv-learn .vv-svg .nt, body.look-postit .vv-learn .vv-svg .mk { fill: var(--d-note); font-family: var(--d-note-font); font-size: var(--d-note-size); }
+body.look-postit .vv-learn .vv-svg .pill { fill: var(--d-pill); stroke: var(--d-pill-line); }
+body.look-postit .vv-learn .vv-svg .vn { fill-opacity: var(--d-vn-op); stroke: var(--d-line); stroke-width: var(--d-box-w); }
+body.look-postit .vv-learn .vv-svg .vn1 { fill: var(--d-vn1); }
+body.look-postit .vv-learn .vv-svg .vn2 { fill: var(--d-vn2); }
+body.look-postit .vv-learn .vv-svg .vn3 { fill: var(--d-vn3); }
+body.look-postit .vv-learn .vv-svg .ov { fill: var(--d-ov); fill-opacity: var(--d-ov-op); }
+/* Numbers use a numeral face with lining figures, so a 0 never reads as a letter O. */
+body.look-postit .vv-learn .vv-svg .big, body.look-postit .vv-learn .vv-svg .bigc, body.look-postit .vv-learn .vv-svg .bigu,
+body.look-postit .vv-learn .vv-svg .num { font-family: var(--d-num-font); font-variant-numeric: lining-nums tabular-nums; }
+body.look-postit .vv-learn .vv-svg .big, body.look-postit .vv-learn .vv-svg .num { fill: var(--vv-ink); }
+/* The focal part. */
+body.look-postit .vv-learn .vv-svg .focal .bx { fill: var(--d-focal); stroke: var(--d-focal-line); stroke-width: calc(var(--d-box-w) + 1.25px); }
+body.look-postit .vv-learn .vv-svg .focal .tx, body.look-postit .vv-learn .vv-svg .focal text.in { fill: var(--d-focal-ink); }
+body.look-postit .vv-learn .vv-svg .focal .ot, body.look-postit .vv-learn .vv-svg .focal .lb.out { fill: var(--d-text); }
+/* A note in a focal group may sit inside the box or below it; ink reads on both the light focal fill and the figure. */
+body.look-postit .vv-learn .vv-svg .focal .nt { fill: var(--vv-ink); }
+body.look-postit .vv-learn .vv-svg .focal .dot, body.look-postit .vv-learn .vv-svg .focal .big { fill: var(--vv-accent); }
+body.look-postit .vv-learn .vv-svg .focal .pill { stroke: var(--vv-accent); stroke-width: 2px; }
+body.look-postit .vv-learn .vv-svg .lk.focal .ln, body.look-postit .vv-learn .vv-svg .lp.focal .ln { stroke: var(--vv-accent); }
+body.look-postit .vv-learn .vv-svg .lk.focal .hd, body.look-postit .vv-learn .vv-svg .lp.focal .hd { fill: var(--vv-accent); }
+/* END interior */
+

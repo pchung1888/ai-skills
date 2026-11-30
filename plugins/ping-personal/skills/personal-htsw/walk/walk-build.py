@@ -702,6 +702,24 @@ def walk_links(items):
     return '<div class="walk">%s</div>' % "".join(out)
 
 
+V2 = {}  # set by main() for --style v2: {"render": module, "pins": list or None, "used": []}
+
+
+def v2_block(i, s):
+    """Option sheet (or pinned figure) for step i, drawn by the md-to-html v2 type picker."""
+    idea = strip_marks(s["lead"])
+    block = V2["render"].idea_block(i + 1, idea, V2["used"], V2["pins"])
+    return re.sub(r'<p class="vv-type">(.*?)</p>', r'<div class="vv-type">\1</div>', block)  # walk-check bans <p> in a step
+
+
+def v2_css():
+    """v2 tokens plus the figure rules; the page-level body, main, h1, h2 and section rules are dropped."""
+    d = V2["render"].V2
+    keep = [ln for ln in (d / "common.css").read_text(encoding="ascii").splitlines()
+            if not re.match(r"(body|main|h1|h2|section)[ .{]", ln)]
+    return (d / "tokens.css").read_text(encoding="ascii") + chr(10) + chr(10).join(keep)
+
+
 def build(spec):
     for key in ("title", "steps", "glossary", "answers", "opening"):
         if key not in spec:
@@ -779,7 +797,7 @@ def build(spec):
             '<p class="kind">%s</p><h2 data-name="%s"><span class="step-no">Step %d</span> %s</h2>'
             '<p class="lead">%s</p>%s%s%s%s%s</section>' % (
                 esc(cat), esc(s["id"]), i + 1, esc(cats.get(cat, "")), esc(lbl(i)), i + 1, il(s["name"], terms=False),
-                il(s["lead"]), analogy_html(s["analogy"], il) if s.get("analogy") else "", "".join(body),
+                il(s["lead"]), analogy_html(s["analogy"], il) if s.get("analogy") else "", (v2_block(i, s) if V2 else "") + "".join(body),
                 check,
                 '<div class="remember"><div class="ic" aria-hidden="true">' + ICON_MARK + '</div><div><div class="k">Remember</div><p class="say">%s</p></div></div>' % il(s["takeaway"], terms=False) if s.get("takeaway") else "",
                 walk_links(links)))
@@ -871,7 +889,7 @@ def build(spec):
            '<div class="pill" role="group" aria-label="Theme"><button type="button" data-t="auto">Auto</button><button type="button" data-t="light">Light</button><button type="button" data-t="dark">Dark</button></div>'
            '<a class="fab" href="#answers"><span class="full">%s</span><span class="short">Answers</span></a></div></div>'
            '<div class="prog" aria-hidden="true"><i></i></div></div>') % (esc(spec["title"]), esc(ans_title))
-    css = (HERE / "walk.css").read_text(encoding="ascii")
+    css = (HERE / "walk.css").read_text(encoding="ascii") + (chr(10) + v2_css() if V2 else "")
     js = (HERE / "walk.js").read_text(encoding="ascii")
     page = (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -889,7 +907,16 @@ def main():
     ap.add_argument("spec")
     ap.add_argument("--out", required=True)
     ap.add_argument("--revision", choices=("on", "off"), default="on")
+    ap.add_argument("--style", choices=("default", "v2"), default="default")
+    ap.add_argument("--pins", help="v2 only: JSON list of pinned option ids, for tries 3 and 4")
     a = ap.parse_args()
+    if a.style == "v2":
+        import importlib.util
+        rp = HERE.parent.parent / "personal-md-to-html" / "styles" / "v2" / "render.py"
+        sp = importlib.util.spec_from_file_location("v2render", rp)
+        mod = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(mod)
+        V2.update(render=mod, pins=mod.load_pins(a.pins) if a.pins else None, used=[])
     raw = Path(a.spec).read_text(encoding="utf-8")
     bad = [(i, ch) for i, ch in enumerate(raw) if ord(ch) > 126 or (ord(ch) < 32 and ch not in "\n\r\t")]
     if bad:

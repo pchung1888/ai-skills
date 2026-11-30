@@ -64,10 +64,18 @@ class BoxHealth(unittest.TestCase):
         self.assertEqual(lines[-1], "BOX OK", lines)
 
     def test_disk_below_min_fails(self):
-        code, lines = self.run_script(self.fixture(diskFreeGB={"C:": 100, "D:": 2}))
+        code, lines = self.run_script(self.fixture(diskFreeGB={"C:": 100, "D:": 0.5}))
         self.assertEqual(code, 1, lines)
         self.assertTrue(any(l.startswith("FAIL box-disk") for l in lines), lines)
         self.assertEqual(lines[-1], "BOX FAIL (1)")
+
+    def test_disk_levels_match_the_band(self):
+        # The band's levels (D10): red under 1 GB, amber under 2 GB. A startdev C: with 3 GB free is fine.
+        code, lines = self.run_script(self.fixture(diskFreeGB={"C:": 1.5, "D:": 10}))
+        self.assertEqual(code, 0, lines)
+        self.assertTrue(any(l.startswith("WARN box-disk") for l in lines), lines)
+        code, lines = self.run_script(self.fixture(diskFreeGB={"C:": 3, "D:": 10}))
+        self.assertTrue(any(l.startswith("PASS box-disk") for l in lines), lines)
 
     def test_hook_without_timeout_warns(self):
         code, lines = self.run_script(self.fixture(hooks=[{"plugin": "p", "event": "UserPromptSubmit"}]))

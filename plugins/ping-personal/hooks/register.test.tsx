@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
-import { note, pruneStore, setNow, bgAdd, bgDone, endTurnNow, goalLastChange, openGoals, hasContent, archiveTracker, withExplainOption, EXPLAIN_FIRST, register } from './register'
+import { note, pruneStore, goalLastChange, openGoals, hasContent, archiveTracker, withExplainOption, EXPLAIN_FIRST, register } from './register'
 
 const NOW = Date.parse('2026-10-08T12:00:00Z')
 const props = (bodyColumns: number) => ({ hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns, scroll: { offset: 0, bodyRows: 12 }, view: {} })
@@ -11,12 +11,13 @@ function world(on: any, store: Record<string, unknown> = {}, engine = true) {
   if (engine) on('ui.render', { component: 'AbovePrompt' }, ($, e) => { const { Box } = $.ui.resolve(e); return <Box key="engine" /> }) // stands for the engine's own (empty) band
 }
 
-test('Loading band: four labeled rows on terminal and desktop at 140 and 90 cols', async ($, on) => {
+test('Loading band: three labeled rows on terminal and desktop at 140 and 90 cols (0.52: no Now row)', async ($, on) => {
   world(on)
   for (const surface of ['terminal', 'desktop'] as const) {
     for (const cols of [140, 90]) {
       const ui = await $.ui.mount({ plugin: 'ping-personal', surface, component: 'AbovePrompt', props: props(cols) })
-      for (const k of ['model', 'cwd', 'now', 'forecast']) expect(await ui.find({ key: k })).toBeDefined()
+      for (const k of ['model', 'cwd', 'forecast']) expect(await ui.find({ key: k })).toBeDefined()
+      expect(await ui.find({ key: 'now' })).toBeUndefined()
       expect((await ui.find({ type: 'Text', text: /^Forecast/ }))?.text).toBe('Forecast ')
       expect(await ui.find({ type: 'Text', text: ' ... ' })).toBeDefined()
       await ui.unmount()
@@ -84,7 +85,7 @@ test('calm mount: RUNS OUT has a red left edge and a red filled badge', async ($
   }
 })
 
-test('mode off renders nothing of ours; compact keeps Now and Forecast', async ($, on) => {
+test('mode off renders nothing of ours', async ($, on) => {
   world(on, { hudMode: 'off' })
   const ui = await $.ui.mount({ plugin: 'ping-personal', surface: 'terminal', component: 'AbovePrompt', props: props(140) }).catch(() => undefined)
   expect(ui ? await ui.find({ key: 'forecast' }) : undefined).toBeUndefined()
@@ -102,7 +103,7 @@ test('Hide shrinks the band to one row [ Show ]; Show restores the mode Hide cam
   await m.press({ key: 'show' })
   await m.unmount()
   const back = await $.ui.mount({ plugin: 'ping-personal', surface: 'terminal', component: 'AbovePrompt', props: props(140) })
-  expect(await back.find({ key: 'forecast' })).toBeDefined() // compact again: Now and Forecast
+  expect(await back.find({ key: 'forecast' })).toBeDefined() // compact again: Forecast and the Action row
   await back.unmount()
 })
 
@@ -142,7 +143,7 @@ test('band composes with the hooks beneath: their note first, band rows kept, at
       expect(t.indexOf('other mod note')).toBeGreaterThan(-1)
       expect(t.indexOf('other mod note')).toBeLessThan(t.indexOf(' RUNS OUT ')) // the note is drawn before the band
       // Desktop's engine hands back a non-empty band even with no note, so a note never forces compact.
-      expect(await ui.find({ key: maxRows === 12 ? 'model' : 'now' })).toBeDefined()
+      expect(await ui.find({ key: 'model' })).toBeDefined()
       expect(await ui.find({ key: 'forecast' })).toBeDefined()
       await ui.unmount()
     }
@@ -180,14 +181,11 @@ test('max color mount: Model row numbers carry the warning colors on both surfac
   }
 })
 
-test('glyphs ascii: terminal bars drawn with # and .', async ($, on) => {
-  hot(on, { hudGlyphs: 'ascii', 'hudTasks:sid-a': [{ id: '1', title: 'Done', status: 'completed' }, { id: '2', title: 'Next', status: 'in_progress' }] })
-  for (const surface of ['terminal'] as const) {
-    const ui = await $.ui.mount({ plugin: 'ping-personal', surface, component: 'AbovePrompt', props: props(140) })
-    const t = await ui.findAll({ type: 'Text' }), i = t.findIndex((x: any) => x.text === '  | Tasks ')
-    expect(t[i + 2].text + t[i + 3].text).toBe('#####.....')
-    await ui.unmount()
-  }
+test('glyphs ascii: the terminal alert edge is drawn with |', async ($, on) => {
+  hot(on, { hudGlyphs: 'ascii' })
+  const ui = await $.ui.mount({ plugin: 'ping-personal', surface: 'terminal', component: 'AbovePrompt', props: props(140) })
+  expect((await ui.findAll({ type: 'Text' })).filter((x: any) => x.text === '|').length).toBeGreaterThanOrEqual(3)
+  await ui.unmount()
 })
 
 test('desktop 86 cols: 7d reset shown, solid Box bars (no light shade), one ctx percent', async ($, on) => {
@@ -229,13 +227,13 @@ const SENTENCE: Array<[number, RegExp, string]> = [
 ]
 
 for (const [used, re, advice] of SENTENCE) {
-  for (const withTasks of [true, false]) {
-    test(`readability mount ${used}% tasks=${withTasks}: sentence, Tasks bar, goal phase, no codex (both surfaces, 140 and 86)`, async ($, on) => {
+  {
+    test(`readability mount ${used}%: sentence, no Tasks bar or goal text, no codex (both surfaces, 140 and 86)`, async ($, on) => {
       const store: Record<string, unknown> = {
         'hud:sid-a': hudAt(used), 'hudGoalRows:sid-a': [{ slug: 'big', done: 10, total: 12, step: 'Ship' }],
         'hudStatus:sid-a': { branch: 'b', defaultBranch: 'main', codex: { fiveH: { pct: 9, resetsAtMs: NOW + 1e6 } } },
+        'hudTasks:sid-a': [{ id: '1', title: 'Implement', status: 'in_progress' }, { id: '2', title: 'Commit', status: 'pending' }],
       }
-      if (withTasks) store['hudTasks:sid-a'] = [{ id: '1', title: 'Implement', status: 'in_progress' }, { id: '2', title: 'Commit', status: 'pending' }]
       world(on, store)
       for (const surface of ['terminal', 'desktop'] as const) {
         for (const cols of [140, 86]) {
@@ -245,10 +243,7 @@ for (const [used, re, advice] of SENTENCE) {
           expect(s).toBeDefined()
           expect(s!.endsWith(advice)).toBe(cols === 140 || advice === '')
           if (cols === 86 && advice) expect(s).not.toContain(' -- ')
-          expect(all.includes(surface === 'terminal' ? '  | Tasks ' : '   Tasks ')).toBe(withTasks)
-          if (withTasks) expect(all).toContain(' 0/2: ')
-          if (surface === 'terminal') { expect(all).toContain('11/12'); expect(all).toContain('  Ship') }
-          else expect(all).toContain(' phase 11 of 12 (83%): Ship')
+          expect(all.join('')).not.toMatch(/Tasks|Goal|11\/12/) // 0.52: tasks show under each reply, goals in the Status pane
           expect(all.join('')).not.toMatch(/codex/i)
           await ui.unmount()
         }
@@ -270,10 +265,10 @@ function fakeStore(map: Record<string, unknown>, sid: string) {
 
 test('per-session state: two sessions writing never overwrite each other', async () => {
   const map: Record<string, unknown> = { hudMode: 'compact' }
-  await note(fakeStore(map, 'sid-a'), 'hudNow', 'Running Bash')
-  await note(fakeStore(map, 'sid-b'), 'hudNow', 'idle')
-  expect(map['hudNow:sid-a']).toBe('Running Bash')
-  expect(map['hudNow:sid-b']).toBe('idle')
+  await note(fakeStore(map, 'sid-a'), 'hudRun', 'a')
+  await note(fakeStore(map, 'sid-b'), 'hudRun', 'b')
+  expect(map['hudRun:sid-a']).toBe('a')
+  expect(map['hudRun:sid-b']).toBe('b')
   expect(map.hudMode).toBe('compact')
 })
 
@@ -288,43 +283,6 @@ test('pruneStore drops other sessions unseen for 7 days and legacy keys; keeps m
   expect(Object.keys(map).sort()).toEqual(['hud:new', 'hud:sid-a', 'hudGlyphs', 'hudMode', 'hudSeen:new', 'hudStatusLine'])
 })
 
-test('goal on the Now row with mode on, glyphs ascii, no tasks; title follows the colon (desktop 86, terminal 86 and 140)', async ($, on) => {
-  hot(on, { 'hudGoalRows:sid-a': [{ slug: 'ping-hud', done: 10, total: 12, step: 'Visual review' }], 'hudNow:sid-a': 'idle', hudMode: 'on', hudGlyphs: 'ascii' }) // store as /hud compact, glyphs ascii, on leave it
-  for (const [surface, cols] of [['desktop', 86], ['terminal', 86], ['terminal', 140]] as const) {
-    const ui = await $.ui.mount({ plugin: 'ping-personal', surface, component: 'AbovePrompt', props: props(cols) })
-    const all = (await ui.findAll({ type: 'Text' })).map((t: any) => String(t.text))
-    expect(all.join('')).toContain('Goal ping-hud')
-    if (surface === 'terminal') { expect(all).toContain('11/12'); expect(all).toContain('  Visual review') }
-    else expect(all).toContain(' phase 11 of 12 (83%): Visual review') // title one space after the colon, same Text
-
-    await ui.unmount()
-  }
-})
-
-// fakeStore plus a counter of $.ui.invalidate('ui.render') calls.
-function drawn(map: Record<string, unknown>, sid = 'sid-a') {
-  const calls: string[] = []
-  return { calls, $: { ...fakeStore(map, sid), ui: { invalidate: (k: string) => { calls.push(k) } } } }
-}
-
-test('setNow writes this session hudNow and asks for a redraw', async () => {
-  const map: Record<string, unknown> = {}, d = drawn(map)
-  await setNow(d.$, 'Running Bash (npm test)')
-  expect(map['hudNow:sid-a']).toBe('Running Bash (npm test)')
-  expect(d.calls).toEqual(['ui.render'])
-})
-
-test('turn end writes idle only when no background agent runs', async () => {
-  const map: Record<string, unknown> = {}, d = drawn(map)
-  await bgAdd(d.$, 'tu1', 'Agent (scan)', 5)
-  await endTurnNow(d.$)
-  expect(map['hudNow:sid-a']).toBe('waiting: 1 agent running, Agent (scan)')
-  await bgDone(d.$, 'tu1')
-  await endTurnNow(d.$)
-  expect(map['hudNow:sid-a']).toBe('idle')
-  expect(d.calls.length).toBeGreaterThanOrEqual(4) // each hudBg and hudNow write redraws
-})
-
 // Store over the caller's map (mock.store keeps a private copy a test cannot read back).
 function memStore(on: any, map: Record<string, unknown>) {
   on('store.get', (_$: any, e: any) => ({ value: map[e.key] }))
@@ -336,74 +294,27 @@ function memStore(on: any, map: Record<string, unknown>) {
 // One full agent.spawn payload, reused by every spawn test.
 const spawnInput = { prompt: 'p', description: 'scan', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, parentModel: 'claude-opus-5-5', fork: false }
 
-test('foreground spawn adds nothing; background spawn adds its agent id', async ($, on) => {
-  const map: Record<string, unknown> = {}
-  memStore(on, map)
-  mock.clock(on, { now: NOW })
-  on('session.id', () => ({ value: 'sid-a' }))
-  // Engine bottom: answers like a started agent, so the hook really runs.
-  on('agent.spawn', () => ({ agentId: 'a1', model: 'm' }) as any)
-  await expect($.agent.spawn({ ...spawnInput, tool_use_id: 'fg', background: false } as any)).resolves.toBeDefined()
-  expect(map['hudBg:sid-a']).toBeUndefined()
-  await $.agent.spawn({ ...spawnInput, tool_use_id: 'bg', background: true } as any)
-  expect((map['hudBg:sid-a'] as any[]).map(b => b.id)).toEqual(['a1'])
-})
-
-test('two workflow agents sharing one tool_use_id count as two', async ($, on) => {
-  const map: Record<string, unknown> = {}
-  memStore(on, map)
-  mock.clock(on, { now: NOW })
-  on('session.id', () => ({ value: 'sid-a' }))
-  let n = 0
-  on('agent.spawn', () => ({ agentId: `w${++n}`, model: 'm' }) as any)
-  const wf = (i: number) => ({ ...spawnInput, tool_use_id: 'wf-call', background: true, workflow: { runId: 'r1', agentIndex: i } })
-  await $.agent.spawn(wf(1) as any)
-  await $.agent.spawn(wf(2) as any)
-  expect((map['hudBg:sid-a'] as any[]).length).toBe(2)
-})
-
 // A valid main-turn turn.complete payload; a subagent's adds agentId.
 const done = { answer: 'a', durationMs: 1, isAborted: false, turnId: 't1', reason: 'end_turn' }
 
-test('a subagent turn.complete drops its hudBg entry and leaves the main turn state alone', async ($, on) => {
-  const map: Record<string, unknown> = { 'hudBg:sid-a': [{ id: 'a1', act: 'Agent (scan)', tMs: 1 }], 'hudNow:sid-a': 'Running Bash', 'hud:sid-a': { turnActive: true } }
+test('a subagent turn.complete leaves the main turn state alone', async ($, on) => {
+  const map: Record<string, unknown> = { 'hud:sid-a': { turnActive: true } }
   memStore(on, map)
   mock.clock(on, { now: NOW })
   on('session.id', () => ({ value: 'sid-a' }))
   on('turn.complete', () => ({ text: '' }))
   await $.turn.complete({ ...done, agentId: 'a1' } as any)
-  expect(map['hudBg:sid-a']).toEqual([])
-  expect(map['hudNow:sid-a']).toBe('Running Bash')
   expect((map['hud:sid-a'] as any).turnActive).toBe(true)
 })
 
-test('session.start clears hudBg and live bypass left by a previous process', async ($, on) => {
-  const map: Record<string, unknown> = { 'hudBg:sid-a': [{ id: 'a1', act: 'Agent (scan)', tMs: 1 }], 'hudBypass:sid-a': true }
+test('session.start clears live bypass left by a previous process', async ($, on) => {
+  const map: Record<string, unknown> = { 'hudBypass:sid-a': true }
   memStore(on, map)
   mock.clock(on, { now: NOW })
   on('session.id', () => ({ value: 'sid-a' }))
   on('session.start', () => ({ cwd: 'D:/x' }) as any)
   await $.session.start({ cwd: 'D:/x' } as any)
-  expect(map['hudBg:sid-a']).toEqual([])
   expect(map['hudBypass:sid-a']).toBe(false) // a restart never keeps bypass on
-})
-
-test('a subagent turn.complete between turns settles Now to idle; the last of two leaves waiting', async ($, on) => {
-  const map: Record<string, unknown> = { 'hudBg:sid-a': [{ id: 'a1', act: 'Agent (one)', tMs: 1 }, { id: 'a2', act: 'Agent (two)', tMs: 2 }], 'hudNow:sid-a': 'waiting: 2 agents running, Agent (two)', 'hud:sid-a': { turnActive: false } }
-  memStore(on, map)
-  mock.clock(on, { now: NOW })
-  on('session.id', () => ({ value: 'sid-a' }))
-  on('turn.complete', () => ({ text: '' }))
-  await $.turn.complete({ ...done, agentId: 'a2' } as any)
-  expect(map['hudNow:sid-a']).toBe('waiting: 1 agent running, Agent (one)')
-  await $.turn.complete({ ...done, agentId: 'a1' } as any)
-  expect(map['hudNow:sid-a']).toBe('idle')
-})
-
-test('concurrent bgAdd calls both land', async () => {
-  const map: Record<string, unknown> = {}, d = drawn(map)
-  await Promise.all([bgAdd(d.$, 'x', 'Agent (x)', 1), bgAdd(d.$, 'y', 'Agent (y)', 2)])
-  expect((map['hudBg:sid-a'] as any[]).map(b => b.id).sort()).toEqual(['x', 'y'])
 })
 
 // ---- goal binding: a fake repo under ROOT, answered through the fs / process / ui hooks ----
@@ -537,15 +448,6 @@ test('pending binds when the tracker appears after a Write, and a tool re-check 
   await $.tool.call(wr(T('docs/x/g9-audit-tracker.md')))
   expect(w.map['hudGoals:sid-a']).toEqual([{ root: ROOT, path: 'docs/x/g9-audit-tracker.md' }])
   expect(w.map['hudGoalPending:sid-a']).toEqual([{ slug: 'zz', turns: 1 }])
-})
-
-test('Now: a subagent tool call (agentId set) leaves Now alone; a main-session call sets it', async ($, on) => {
-  const w = goalWorld(on, g1(), { 'hudNow:sid-a': 'waiting: 1 agent running, Agent (scan)' })
-  toolDoes(on)
-  await $.tool.call({ tool: 'Bash', command: 'ls', agentId: 'a1' } as any)
-  expect(w.map['hudNow:sid-a']).toBe('waiting: 1 agent running, Agent (scan)')
-  await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  expect(String(w.map['hudNow:sid-a'])).toContain('Bash')
 })
 
 test('pending binds after a Bash call once the tracker exists under its slug', async ($, on) => {
@@ -833,35 +735,19 @@ async function bandText($: any, cols = 140) {
 }
 const rowsOf = (...phases: string[]) => phases.map((s, i) => `| ${i} | ASK:x | ${i === 1 ? '\x1b[31mB' : 'A' + i}${'\x1b[0m'.repeat(i === 1 ? 1 : 0)} | ${s} | -- | -- |`)
 
-test('band shows the first bound goal and +N more; slug and title pass through clean()', async ($, on) => {
-  const w = goalWorld(on, {
-    [T('docs/a/g1-audit-tracker.md')]: file(trackerText('g1', rowsOf('OK Done', 'Pending', 'Pending', 'Pending'))),
-    [T('docs/b/g2-audit-tracker.md')]: file(trackerText('g2')),
-  })
-  await $.command.run({ command: GOAL, args: 'g1' })
-  await $.command.run({ command: GOAL, args: 'g2' })
-  expect(w.map['hudGoalRows:sid-a']).toHaveLength(2)
-  const all = await bandText($)
-  expect(all).toContain('1/4') // row 1 is the first unfinished row (0-based)
-  expect(all).toContain('  B') // the ESC sequences around the title are gone
-  expect(all.join('')).toContain('Goal g1 ')
-  expect(all).toContain('  +1 more')
-  expect(all.join('')).not.toContain('\x1b')
-})
-
-test('band says Goal: none with nothing bound', async ($, on) => {
-  goalWorld(on, g1())
-  expect((await bandText($)).join('')).toContain('Goal: none')
-})
-
-test('band progress is re-read at turn.complete', async ($, on) => {
+test('no dead writers: a goal bind, tool calls, a background spawn and turn ends write no Now, Tasks, Bg or GoalRows key', async ($, on) => {
   const w = goalWorld(on, { [T('docs/a/g1-audit-tracker.md')]: file(trackerText('g1', rowsOf('OK Done', 'Pending'))) })
+  toolDoes(on)
   on('turn.complete', () => ({ text: '' }))
+  on('agent.spawn', () => ({ agentId: 'a1', model: 'm' }) as any)
   await $.command.run({ command: GOAL, args: 'g1' })
-  expect((w.map['hudGoalRows:sid-a'] as any[])[0]).toMatchObject({ done: 1, total: 2 })
-  w.files[T('docs/a/g1-audit-tracker.md')] = file(trackerText('g1', rowsOf('OK Done', 'OK Done')))
+  await $.tool.call({ tool: 'TodoWrite', todos: [{ content: 'x', status: 'pending' }] } as any)
+  await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
+  await $.agent.spawn({ ...spawnInput, tool_use_id: 'bg', background: true } as any)
+  await $.turn.complete({ ...doneEv, agentId: 'a1' } as any)
   await $.turn.complete(doneEv as any)
-  expect((w.map['hudGoalRows:sid-a'] as any[])[0]).toMatchObject({ done: 2, total: 2, step: 'done' })
+  expect(w.map['hudGoals:sid-a']).toEqual([{ root: ROOT, path: 'docs/a/g1-audit-tracker.md' }]) // binding still works
+  for (const k of ['hudNow', 'hudTasks', 'hudBg', 'hudGoalRows']) expect(w.map[`${k}:sid-a`]).toBeUndefined()
 })
 
 // ---- Goals pane ----
@@ -918,7 +804,6 @@ test('pressing a [ ] row binds it, [x] unbinds it, [ Close ] closes the pane', a
   expect((await buttons(p))[2]).toBe('[x] a2 2/4 50% 2026-10-08') // bound rows move up, in bind order (each row is label + [ archive ])
   await p.press({ key: 'g:'+ROOT+'/docs/a/g1-audit-tracker.md' })
   expect(w.map['hudGoals:sid-a']).toEqual([{ root: ROOT, path: 'docs/b/a2-audit-tracker.md' }])
-  expect((w.map['hudGoalRows:sid-a'] as any[]).map(g => g.slug)).toEqual(['a2'])
   expect((await buttons(p))[0]).toBe('[x] a2 2/4 50% 2026-10-08')
   await p.press({ key: 'close' })
   expect(ui.closed[0]).toMatchObject({ id: 'hud-goals' })
@@ -1052,15 +937,6 @@ test('a bound tracker under another root has an [x] row in the pane and can be u
   await p.press({ key: `g:${R2}/${rel}` })
   expect(w.map['hudGoals:sid-a']).toEqual([{ root: ROOT, path: 'docs/a/g1-audit-tracker.md' }])
   await p.unmount()
-})
-
-test('band shows Goal <slug> unreadable (dim) for a bound tracker with no phase table', async ($, on) => {
-  goalWorld(on, { [T('docs/a/bad-audit-tracker.md')]: file('no table here') }, { 'hudGoals:sid-a': [{ root: ROOT, path: 'docs/a/bad-audit-tracker.md' }] })
-  on('turn.complete', () => ({ text: '' }))
-  await $.turn.complete(doneEv as any)
-  const all = await bandText($)
-  expect(all.join('')).toContain('Goal bad unreadable')
-  expect(all.join('')).not.toContain('Goal: none')
 })
 
 test('Close deletes hudPane; the pane stores parsed rows, not tracker text', async ($, on) => {

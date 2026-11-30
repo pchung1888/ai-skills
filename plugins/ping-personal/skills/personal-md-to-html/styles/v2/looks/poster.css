@@ -1,0 +1,214 @@
+/* Look: poster. Each idea is one editorial poster: a huge outlined number, the key message as the
+   one dominant element, the prediction on a loud band, and the figure running edge to edge across
+   the window. Thick black rules divide the ideas. Loads after tokens.css and common.css. */
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&display=swap");
+
+body.look-poster {
+  --vv-bg: #eeebe4;
+  --vv-surface: #fbfaf7;
+  --vv-ink: #111111;
+  --vv-muted: #4d4a45;
+  --vv-line: #c9c4b8;
+  --vv-accent: #b83a0b;
+  --vv-accent-ink: #ffffff;
+  --po-pop: #d9f25a;
+  --po-pop-ink: #111111;
+  --vv-accent-soft: color-mix(in srgb, var(--vv-accent) 14%, var(--vv-surface));
+  --vv-ink-2: color-mix(in srgb, var(--vv-ink) 60%, var(--vv-surface));
+  --vv-ink-3: color-mix(in srgb, var(--vv-ink) 32%, var(--vv-surface));
+  --vv-ink-4: color-mix(in srgb, var(--vv-ink) 8%, var(--vv-surface));
+  --vv-font-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --vv-font-body: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-size: 17px;
+  overflow-x: clip;
+}
+@media (prefers-color-scheme: dark) {
+  /* Dark: a night poster. Warm black, paper-white type, the lime band kept as the loud color. */
+  body.look-poster {
+    --vv-bg: #121110;
+    --vv-surface: #1c1b19;
+    --vv-ink: #f2efe8;
+    --vv-muted: #b3ada2;
+    --vv-line: #3b3832;
+    --vv-accent: #ff8a4c;
+    --vv-accent-ink: #121110;
+    --po-pop: #c6ec3c;
+    --po-pop-ink: #121110;
+  }
+}
+
+.look-poster ::selection { background: var(--po-pop); color: var(--po-pop-ink); }
+.look-poster :focus-visible { outline: 3px solid var(--vv-accent); outline-offset: 2px; }
+/* Reset the neutral frame from learn.css that this look replaces. Later rules set the look's own. */
+.look-poster .vv-learn { border-top: 0; }
+.look-poster .vv-predict, .look-poster .vv-myth { border: 0; border-radius: 0; background: none; margin: 0; }
+.look-poster .vv-probe, .look-poster .vv-check, .look-poster .vv-ask { margin: 0; }
+.look-poster .vv-learn .vv-fig { margin-top: 0; margin-bottom: 0; }
+.look-poster .vv-hero, .look-poster .vv-toc, .look-poster .vv-sec { max-width: 1180px; margin-inline: auto; padding-inline: 24px; box-sizing: border-box; }
+
+/* Hero: the title fills the width. */
+.look-poster .vv-kicker { display: none; }
+.look-poster .vv-hero { padding-top: 48px; }
+.look-poster .vv-hero h1 { font: 800 clamp(2.6rem, 8.4vw, 6rem)/.95 var(--vv-font-display); letter-spacing: -.035em; margin: 0 0 24px; text-wrap: balance; }
+.look-poster .vv-dek { font-size: 1.25rem; max-width: 52ch; margin: 0; color: var(--vv-muted); }
+
+/* Contents: three big numbered entries in a row. */
+.look-poster .vv-toc { width: calc(100% - 48px); padding-inline: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0; margin-top: 40px; border-top: 4px solid var(--vv-ink); }
+.look-poster .vv-toc a { border-bottom: 0; padding: 16px 20px 16px 0; color: var(--vv-ink); text-decoration: none; font: 500 1.125rem/1.3 var(--vv-font-display); }
+.look-poster .vv-toc a:hover { text-decoration: underline; text-decoration-thickness: 3px; text-decoration-color: var(--vv-accent); }
+.look-poster .vv-sec > h2, .look-poster .vv-sec > details.lvl > summary > h2, .look-poster .vv-quiz > h2 { font: 800 1.5rem var(--vv-font-display); margin: 56px 0 0; }
+
+/* The poster. */
+.look-poster .vv-learn {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px;
+  border-top: 14px solid var(--vv-ink); margin-top: 32px; padding: 24px 0 64px;
+}
+.look-poster .vv-num {
+  margin: 0; font: 800 clamp(7rem, 20vw, 15rem)/.8 var(--vv-font-display); letter-spacing: -.04em;
+  color: var(--vv-accent); font-variant-numeric: tabular-nums;
+}
+.look-poster .vv-key { margin: 0; font: 800 clamp(2.2rem, 5.6vw, 4.6rem)/.98 var(--vv-font-display); letter-spacing: -.03em; max-width: 18ch; text-wrap: balance; }
+
+/* Prediction: the one loud band. */
+.look-poster .vv-predict { background: var(--po-pop); color: var(--po-pop-ink); padding: 24px 28px; }
+.look-poster .vv-q { margin: 0 0 12px; font: 500 clamp(1.25rem, 2.4vw, 1.75rem)/1.2 var(--vv-font-display); max-width: 44ch; }
+.look-poster .vv-predict summary {
+  display: inline-block; cursor: pointer; list-style: none; padding: 10px 18px; border-radius: 999px;
+  background: var(--po-pop-ink); color: var(--po-pop); font: 800 1rem var(--vv-font-display);
+}
+.look-poster .vv-predict summary::-webkit-details-marker { display: none; }
+.look-poster .vv-predict details p { margin: 14px 0 0; font-size: 1.125rem; max-width: 60ch; }
+
+/* Figure: full bleed across the window. */
+.look-poster .vv-fig {
+  margin-inline: calc(50% - 50vw); border: 0; border-radius: 0; box-shadow: none; background: var(--vv-surface);
+  padding: 40px max(20px, calc(50vw - 560px));
+}
+.look-poster .vv-fig .vv-svg { max-width: 100%; margin-inline: auto; }
+.look-poster .vv-fig figcaption { font: 500 .9375rem/1.4 var(--vv-font-body); color: var(--vv-muted); margin-top: 16px; }
+.look-poster .vv-idea { margin: 0; font-size: 1.1875rem; max-width: 60ch; text-wrap: pretty; }
+
+/* Misconception: an inverted block. */
+.look-poster .vv-myth { background: var(--vv-ink); color: var(--vv-bg); padding: 20px 22px; }
+.look-poster .vv-wrong { color: var(--vv-bg); margin: 0 0 12px; font: 500 1.25rem/1.25 var(--vv-font-display); text-decoration: line-through; text-decoration-color: var(--vv-accent); text-decoration-thickness: 3px; }
+.look-poster .vv-right { margin: 0; }
+
+/* Probes: two columns under a thick rule. */
+.look-poster .vv-probe { display: grid; gap: 24px; }
+.look-poster .vv-probe .vv-note { border-top: 4px solid var(--vv-ink); padding: 12px 0 0; }
+.look-poster .vv-probe .vv-note-q { cursor: pointer; font: 800 1.25rem/1.2 var(--vv-font-display); list-style: none; }
+.look-poster .vv-probe .vv-note p { margin: 10px 0 0; }
+
+/* Check yourself: big numerals. */
+.look-poster .vv-check { margin: 0; padding: 0; list-style: none; counter-reset: pc; display: grid; gap: 16px; }
+.look-poster .vv-check li { counter-increment: pc; display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: start; }
+.look-poster .vv-check li::before { content: counter(pc); font: 800 3rem/.9 var(--vv-font-display); color: var(--vv-accent); }
+.look-poster .vv-check summary { cursor: pointer; font-weight: 600; font-size: 1.0625rem; }
+.look-poster .vv-check details p { margin: 8px 0 0; color: var(--vv-muted); }
+
+/* Ask box. */
+.look-poster .vv-ask { display: grid; gap: 10px; padding: 20px; background: var(--vv-surface); border: 2px solid var(--vv-ink); }
+.look-poster .vv-ask label { font: 800 1.25rem var(--vv-font-display); }
+.look-poster .vv-ask textarea { box-sizing: border-box; width: 100%; min-height: 80px; padding: 12px; font: inherit; color: var(--vv-ink); background: var(--vv-bg); border: 1px solid var(--vv-line); border-radius: 0; }
+.look-poster .vv-ask button { justify-self: start; padding: 10px 20px; border: 0; border-radius: 999px; background: var(--vv-ink); color: var(--vv-bg); font: 800 1rem var(--vv-font-display); cursor: pointer; }
+.look-poster .vv-ask-status { margin: 0; font-size: .9375rem; color: var(--vv-muted); }
+
+/* Desktop: number and key share the top line; the thinking blocks sit in a three-column row. */
+@media (min-width: 900px) {
+  .look-poster .vv-learn {
+    grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: 32px; row-gap: 32px;
+    grid-template-areas:
+      "num num key key key key"
+      "pred pred pred pred pred pred"
+      "fig fig fig fig fig fig"
+      "idea idea idea idea . ."
+      "myth myth breaks breaks whynot whynot"
+      "check check check ask ask ask";
+  }
+  .look-poster .vv-num { grid-area: num; align-self: start; }
+  .look-poster .vv-key { grid-area: key; align-self: end; }
+  .look-poster .vv-predict { grid-area: pred; }
+  .look-poster .vv-fig { grid-area: fig; }
+  .look-poster .vv-idea { grid-area: idea; }
+  .look-poster .vv-myth { grid-area: myth; align-self: start; }
+  .look-poster .vv-probe { display: contents; }
+  .look-poster .vv-breaks { grid-area: breaks; align-self: start; }
+  .look-poster .vv-whynot { grid-area: whynot; align-self: start; }
+  .look-poster .vv-check { grid-area: check; align-self: start; }
+  .look-poster .vv-ask { grid-area: ask; align-self: start; }
+}
+
+
+/* The poster figure is already full bleed (wider than the 960 px breakout in learn.css). */
+@media (min-width: 1000px) {
+  .look-poster .vv-learn .vv-fig { width: auto; max-width: none; transform: none; margin-left: calc(50% - 50vw); margin-right: calc(50% - 50vw); }
+}
+
+/* Second drawing (.vv-alt, "another way to draw it") gets its own row directly under the main figure,
+   so the two never share a grid cell. The review verdict row spans the full width; auto-placement
+   puts it in a new row after the idea, never inside an empty cell. */
+.look-poster .rv-verdict { grid-column: 1 / -1; }
+@media (min-width: 900px) {
+  .look-poster .vv-learn:has(.vv-alt) {
+    grid-template-areas:
+      "num num key key key key"
+      "pred pred pred pred pred pred"
+      "fig fig fig fig fig fig"
+      "alt alt alt alt alt alt"
+      "idea idea idea idea . ."
+      "myth myth breaks breaks whynot whynot"
+      "check check check ask ask ask";
+  }
+  .look-poster .vv-learn .vv-fig.vv-alt { grid-area: alt; }
+}
+
+/* Diagram interior. Bold fills: tinted blocks with heavy black outlines; the focal block and the overlap in solid lime.
+   The selectors start with body.look-poster .vv-learn .vv-svg so they outrank the neutral learn.css
+   strokes. Lines keep 3:1 and labels 4.5:1 against the figure; the accent stays on the focal part. */
+body.look-poster {
+  --d-box: color-mix(in srgb, var(--vv-ink) 9%, var(--vv-bg)); --d-box-line: var(--vv-ink); --d-box-w: 2.5px; --d-rx: 0px;
+  --d-line: var(--vv-ink); --d-line-w: 2.5px;
+  --d-text: var(--vv-ink); --d-font: var(--vv-font-display); --d-tx-w: 600;
+  --d-note: var(--vv-muted); --d-note-font: var(--vv-font-body); --d-note-size: 12px;
+  --d-focal: var(--po-pop); --d-focal-line: var(--vv-ink); --d-focal-ink: var(--po-pop-ink);
+  --d-pill: var(--po-pop); --d-pill-line: var(--vv-ink);
+  --d-vn1: var(--vv-ink); --d-vn2: var(--vv-accent); --d-vn3: var(--po-pop); --d-vn-op: .22;
+  --d-ov: var(--po-pop); --d-ov-op: 1;
+  --d-num-font: var(--vv-font-display);
+}
+body.look-poster .vv-learn .vv-svg .bx { fill: var(--d-box); stroke: var(--d-box-line); stroke-width: var(--d-box-w); stroke-linejoin: round; }
+body.look-poster .vv-learn .vv-svg rect.bx, body.look-poster .vv-learn .vv-svg rect.pill { rx: var(--d-rx); ry: var(--d-rx); }
+body.look-poster .vv-learn .vv-svg .ln { stroke: var(--d-line); stroke-width: var(--d-line-w); stroke-linecap: round; }
+body.look-poster .vv-learn .vv-svg .ln.heavy { stroke: var(--vv-ink); stroke-width: calc(var(--d-line-w) + 1px); }
+body.look-poster .vv-learn .vv-svg .hd, body.look-poster .vv-learn .vv-svg .dot { fill: var(--d-line); }
+body.look-poster .vv-learn .vv-svg .tx, body.look-poster .vv-learn .vv-svg .ot, body.look-poster .vv-learn .vv-svg text.in { fill: var(--d-text); font-family: var(--d-font); font-weight: var(--d-tx-w); }
+body.look-poster .vv-learn .vv-svg .bd { font-weight: 700; }
+body.look-poster .vv-learn .vv-svg .nt, body.look-poster .vv-learn .vv-svg .mk { fill: var(--d-note); font-family: var(--d-note-font); font-size: var(--d-note-size); }
+body.look-poster .vv-learn .vv-svg .pill { fill: var(--d-pill); stroke: var(--d-pill-line); }
+body.look-poster .vv-learn .vv-svg .vn { fill-opacity: var(--d-vn-op); stroke: var(--d-line); stroke-width: var(--d-box-w); }
+body.look-poster .vv-learn .vv-svg .vn1 { fill: var(--d-vn1); }
+body.look-poster .vv-learn .vv-svg .vn2 { fill: var(--d-vn2); }
+body.look-poster .vv-learn .vv-svg .vn3 { fill: var(--d-vn3); }
+body.look-poster .vv-learn .vv-svg .ov { fill: var(--d-ov); fill-opacity: var(--d-ov-op); }
+/* Numbers use a numeral face with lining figures, so a 0 never reads as a letter O. */
+body.look-poster .vv-learn .vv-svg .big, body.look-poster .vv-learn .vv-svg .bigc, body.look-poster .vv-learn .vv-svg .bigu,
+body.look-poster .vv-learn .vv-svg .num { font-family: var(--d-num-font); font-variant-numeric: lining-nums tabular-nums; }
+body.look-poster .vv-learn .vv-svg .big, body.look-poster .vv-learn .vv-svg .num { fill: var(--vv-ink); }
+/* The focal part. */
+body.look-poster .vv-learn .vv-svg .focal .bx { fill: var(--d-focal); stroke: var(--d-focal-line); stroke-width: calc(var(--d-box-w) + 1.25px); }
+body.look-poster .vv-learn .vv-svg .focal .tx, body.look-poster .vv-learn .vv-svg .focal text.in { fill: var(--d-focal-ink); }
+body.look-poster .vv-learn .vv-svg .focal .ot, body.look-poster .vv-learn .vv-svg .focal .lb.out { fill: var(--d-text); }
+/* A note in a focal group may sit inside the box or below it; ink reads on both the light focal fill and the figure. */
+body.look-poster .vv-learn .vv-svg .focal .nt { fill: var(--vv-ink); }
+body.look-poster .vv-learn .vv-svg .focal .dot, body.look-poster .vv-learn .vv-svg .focal .big { fill: var(--vv-accent); }
+body.look-poster .vv-learn .vv-svg .focal .pill { stroke: var(--vv-accent); stroke-width: 2px; }
+body.look-poster .vv-learn .vv-svg .lk.focal .ln, body.look-poster .vv-learn .vv-svg .lp.focal .ln { stroke: var(--vv-accent); }
+body.look-poster .vv-learn .vv-svg .lk.focal .hd, body.look-poster .vv-learn .vv-svg .lp.focal .hd { fill: var(--vv-accent); }
+
+/* Dark: light ink sits on the lime fills, so the fills become a dark lime tint. */
+@media (prefers-color-scheme: dark) {
+  body.look-poster { --d-focal: color-mix(in srgb, var(--po-pop) 26%, var(--vv-surface)); --d-focal-ink: var(--vv-ink);
+    --d-pill: color-mix(in srgb, var(--po-pop) 26%, var(--vv-surface)); --d-ov: color-mix(in srgb, var(--po-pop) 40%, var(--vv-surface)); }
+}
+/* END interior */
+

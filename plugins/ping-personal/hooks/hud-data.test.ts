@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { collect, snapshot, isOld, isSessionFile, withTurn, waitingText, spawnAct } from './hud-data'
+import { collect, snapshot, isOld, isSessionFile, withTurn } from './hud-data'
 
 const now = 1e12
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -100,12 +100,3 @@ test('second turn.start re-bases ctx delta to the latest reading', () => {
   expect(collect(b, usage(20, 16), 'x', now + 2).ctxDeltaTok).toBe(2000)
 })
 
-test('waitingText: none -> undefined; else count and newest activity', () => {
-  expect(waitingText(undefined)).toBe(undefined)
-  expect(waitingText([])).toBe(undefined)
-  expect(waitingText([{ id: 'a', act: 'Agent (old)', tMs: 1 }, { id: 'b', act: 'Workflow agent 2 (review)', tMs: 2 }]))
-    .toBe('waiting: 2 agents running, Workflow agent 2 (review)')
-  expect(waitingText([{ id: 'a', act: 'Agent (scan)', tMs: 1 }])).toBe('waiting: 1 agent running, Agent (scan)')
-  expect(spawnAct({ description: 'x'.repeat(40) })).toBe(`Agent (${'x'.repeat(29)}...)`)
-  expect(spawnAct({ description: 'review', workflow: { agentIndex: 4 } })).toBe('Workflow agent 4 (review)')
-})

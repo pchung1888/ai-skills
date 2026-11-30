@@ -225,6 +225,19 @@ def main():
         assert "T1" in out9["calls"] and "J1:verify" not in out9["calls"], out9["calls"]  # no verifier for a review step
         refused(state, spec9, dict(judged, steps=[dict(judged["steps"][0], commits=True)]), "review step J1")
         refused(state, spec9, dict(judged, steps=[dict(judged["steps"][0], kind="judge")]), "kind")
+        # 0.52 image cap: every review step brief caps images and points at the shared frame sheet.
+        assert "at most 12 images" in out9["prompts"]["J1"], out9["prompts"]["J1"]
+        # 0.52 blind review: its brief never names the state file or the plan; a blind text that names them is refused.
+        blind = dict(judged, steps=[dict(judged["steps"][0], blind=True, text="score the clips in evidence/"), judged["steps"][1]])
+        json.dump(blind, open(spec9, "w"))
+        r = gen(state, "stage", "--spec", spec9)
+        assert r.returncode == 0, r.stderr
+        outb = run_node(open(os.path.join(state, "stages", "s9.js"), encoding="utf-8").read())
+        pb = outb["prompts"]["J1"]
+        assert "STATUS.md" not in pb and "plan.md" not in pb and "at most 12 images" in pb, pb
+        refused(state, spec9, dict(blind, steps=[dict(blind["steps"][0], text="read plan.md first"), blind["steps"][1]]), "blind")
+        refused(state, spec9, dict(blind, steps=[dict(blind["steps"][0], blind="yes"), blind["steps"][1]]), "blind must be")
+        refused(state, spec9, dict(blind, steps=[dict(blind["steps"][0], text=""), blind["steps"][1]]), "blind")
         # Advisor model: "advisor" uses inputs.json advisorModel for a task or a review seat; refused without it.
         adv = dict(judged, steps=[dict(judged["steps"][0], model="advisor"), dict(judged["steps"][1], model="advisor")])
         refused(state, spec9, adv, "advisorModel")
@@ -247,7 +260,10 @@ def main():
         assert 'const BASE_COMMIT = "4b8d`3b26"' in js6
         assert "git diff 4b8d`3b26" in out["prompts"]["T3"]
         assert out["prompts"]["T3"].startswith("YOUR TASK: T3 only") and out["prompts"]["T3"].rstrip().endswith('"Task T3").')
-        assert '"check-signoff:"' in out["prompts"]["T3:verify"], "a signed-off check edit is not CHECK EDITED"
+        # 0.52 hash sign-off: the verifier asks log_row.py signoff-check, which compares the file's current hash.
+        assert "signoff-check" in out["prompts"]["T3:verify"] and '"check-signoff:"' not in out["prompts"]["T3:verify"]
+        # 0.52 process hygiene in every brief: no drive-root search, one scratch folder, no index writes.
+        assert "drive root" in out["prompts"]["T3"] and "/scratch" in out["prompts"]["T3"] and "git stash" in out["prompts"]["T3"]
         out = run_node(js4, "defer,defer,defer")
         assert "(git diff 4b8d`3b26)" in out["prompts"][[c for c in out["calls"] if ":gate:" in c][0]], "the gate's own rule names the base commit"
         # Item 1+5 stageCheck: after every task, one rhea verifier (sonnet, low) runs the full done command once.
@@ -337,6 +353,13 @@ def main():
         json.dump(listed(dict(base, id="L1", ui=True)), open(spec, "w"))
         assert gen(state, "stage", "--spec", spec).returncode == 0
         refused(state, spec, dict(SPEC, steps=[[]]), "empty group")
+        # 0.52 process hygiene: no search from a drive root or the filesystem root; no git stash in a non-commit task.
+        for root_search in ("find / -name x.py", "rg TODO C:\\", "Get-ChildItem C:/ -Recurse"):
+            refused(state, spec, listed(dict(base, id="L1", text=f"First run {root_search} to look around.")), "drive root")
+        refused(state, spec, listed(dict(base, id="L1", check="rg -l TODO D:\\")), "drive root")
+        refused(state, spec, listed(dict(base, id="L1", text="Run git stash before you start.")), "git stash")
+        json.dump(listed(dict(base, id="L1", text="Never run git stash; search only under src/ with rg TODO src/.")), open(spec, "w"))
+        assert gen(state, "stage", "--spec", spec).returncode == 0
         # Task ids go into a shell command, so only letters, digits, '-' and '_' (1-16) pass.
         for bad_id in ("T\"`1", "T3; rm -rf x", "$(id)", "T" * 17):
             refused(state, spec, dict(SPEC, steps=[dict(a, id=bad_id, agent="general-purpose")], review=None), "task id")

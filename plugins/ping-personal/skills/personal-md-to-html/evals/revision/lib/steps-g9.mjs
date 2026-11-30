@@ -1,4 +1,4 @@
-// Gate 9 steps: click-to-pin, drag placement, and the placement measurement (design.md "Placement").
+// Gate 9 steps: no click-to-pin tool (removed in 0.51.5), drag placement, and the placement measurement (design.md "Placement").
 // Selectors follow plan.md contract: #rev-toolbar [data-rev-act], #rev-layer button.rev-pin, .rev-chip, event rev:placed.
 import fs from "node:fs";
 import { register, buildPage, newPage, urlOf, fixtures } from "./harness.mjs";
@@ -7,7 +7,7 @@ import path from "node:path";
 const PIN = "#rev-layer button.rev-pin";
 const ACT = (a) => `#rev-toolbar [data-rev-act="${a}"]`;
 const SEED = 51;
-const METHODS = ["contextmenu", "click", "drag"];
+const METHODS = ["contextmenu", "drag"];
 
 async function open(ctx, shape) {
   const built = buildPage(shape);
@@ -34,33 +34,21 @@ const center = async (loc) => {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2, b };
 };
 
+// The owner removed click-to-pin: no toolbar button, the C key does not arm, and a plain click on a link navigates.
 register("place-click", 9, async (ctx) => {
   const page = await open(ctx, "placement");
-  // Give one paragraph a link and add a TOC link, both made-up, so the step can test navigation.
   await page.evaluate(() => {
-    const p = document.querySelector('[data-fx="t03"]');
-    p.insertAdjacentHTML("beforeend", ' <a id="fxlink" href="#t18x">see more</a>');
     const nav = document.createElement("nav");
     nav.innerHTML = '<a id="fxtoc" href="#t01x">Contents link</a>';
     document.body.prepend(nav);
   });
   const url0 = page.url();
-  await page.locator(ACT("click")).click();
-  await page.waitForSelector(".rev-chip", { timeout: 2000 });
-  const p = page.locator('[data-fx="t03"]');
-  const pid = await p.getAttribute("data-rev-id");
-  await page.locator("#fxlink").click();
-  await page.waitForSelector(PIN, { timeout: 3000 });
-  const targets = await page.locator(PIN).evaluateAll((els) => els.map((e) => e.getAttribute("data-rev-target")));
-  if (!targets.includes(pid)) throw new Error("paragraph with link not pinned: " + JSON.stringify(targets));
-  if (page.url() !== url0) throw new Error("link navigated while armed: " + page.url());
+  if (await page.locator(ACT("click")).count()) throw new Error("the toolbar still has a Click to pin button");
+  await page.keyboard.press("c");
+  if (await page.evaluate(() => document.documentElement.hasAttribute("data-rev-armed"))) throw new Error("the C key still arms click to pin");
   await page.locator("#fxtoc").click();
-  if (page.url() !== url0) throw new Error("TOC link navigated while armed: " + page.url());
-  await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
-  if (await page.locator(".rev-chip").count() && await page.locator(".rev-chip").first().isVisible()) throw new Error("chip still shown after Esc");
-  await page.locator("#fxtoc").click();
-  if (page.url() === url0) throw new Error("link did not work after Esc disarmed");
+  if (page.url() === url0) throw new Error("a plain click on a link did not navigate");
+  if (await page.locator(PIN).count()) throw new Error("a plain click made a pin");
   if (page.errors.length) throw new Error(page.errors[0]);
   await page.context().close();
 });
@@ -97,7 +85,7 @@ register("place-drag", 9, async (ctx) => {
 
 // Removes every pin. A fresh pin opens an empty note, and Esc in that note's textarea removes the pin
 // (revision.js cancelEdit). Reloads as a last resort. Always leaves the page ready for the next method.
-async function clearPins(page, method) {
+async function clearPins(page) {
   for (let i = 0; i < 3 && (await page.locator(PIN).count()); i++) await page.keyboard.press("Escape");
   if (await page.locator(PIN).count()) {
     await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("rev:")).forEach((k) => localStorage.removeItem(k)));
@@ -105,11 +93,6 @@ async function clearPins(page, method) {
     await page.waitForSelector("#rev-toolbar", { timeout: 5000 });
     await armWatch(page);
   }
-  // Esc may have disarmed click-to-pin; re-arm so the next measurement starts armed.
-  const btn = page.locator(ACT("click"));
-  const armed = (await btn.getAttribute("aria-pressed")) === "true";
-  if (method === "click" && !armed) await btn.click();
-  if (method !== "click" && armed) await page.keyboard.press("Escape");
 }
 
 const armWatch = (page) => page.evaluate(() => {
@@ -127,11 +110,7 @@ register("measure", 9, async (ctx) => {
   const stats = Object.fromEntries(METHODS.map((m) => [m, { n: 0, wrong: 0, times: [], inputs: [], travel: [] }]));
   let total = 0;
   for (const method of METHODS) {
-    if (method === "click") {
-      await page.locator(ACT("click")).click();
-    }
     await page.keyboard.press("Escape").catch(() => {});
-    if (method === "click" && (await page.locator(ACT("click")).getAttribute("aria-pressed")) !== "true") await page.locator(ACT("click")).click();
     for (const t of targets) {
       const el = t.kind === "tbl" ? page.locator(`[data-fx="${t.fx}"] > caption`) : page.locator(`[data-fx="${t.fx}"]`);
       const owner = page.locator(`[data-fx="${t.fx}"]`);
@@ -172,7 +151,7 @@ register("measure", 9, async (ctx) => {
           await page.mouse.move(s.x, s.y);
           await page.mouse.move(pt.x, pt.y, { steps: 6 });
           travel = Math.hypot(pt.x - s.x, pt.y - s.y);
-          await page.mouse.click(pt.x, pt.y, { button: method === "contextmenu" ? "right" : "left" });
+          await page.mouse.click(pt.x, pt.y, { button: "right" });
         }
         await page.waitForFunction(() => window.__placed.length > 0, null, { timeout: 800 }).catch(() => {});
         const ev = await page.evaluate(() => window.__placed[0] || null);
@@ -181,10 +160,9 @@ register("measure", 9, async (ctx) => {
         if (!ev || ev.targetId !== want) st.wrong++;
         if (ev) { st.times.push(ev.t1 - ev.t0); st.inputs.push(ev.inputs); }
         st.travel.push(travel);
-        await clearPins(page, method);
+        await clearPins(page);
       }
     }
-    if (method === "click") await page.keyboard.press("Escape");
   }
   const table = METHODS.map((m) => {
     const s = stats[m];
@@ -202,7 +180,7 @@ register("measure", 9, async (ctx) => {
   for (const r of table) console.log(r.method.padEnd(13) + String(r.placements).padEnd(12) + r.wrongRate.toFixed(3).padEnd(12) + String(r.medianMs).padEnd(11) + String(r.inputsPerPin).padEnd(8) + r.medianTravelPx);
   console.log("winner: " + winner);
   console.log("scripted timing measures the mechanism, not a person");
-  if (total !== 240) throw new Error("expected 240 placements, ran " + total);
+  if (total !== 80 * METHODS.length) throw new Error("expected " + 80 * METHODS.length + " placements, ran " + total);
   if (!winner) throw new Error("no winner");
   // A placement time must be a real duration: t1 (note focus, set by revision.js) after t0.
   for (const r of table) if (!(r.medianMs > 0)) throw new Error(r.method + ": median time " + r.medianMs + " ms is not a positive duration");

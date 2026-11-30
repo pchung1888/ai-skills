@@ -284,12 +284,16 @@ test('busy lock: a second press while one runs makes no second call', async ($, 
   await p.unmount()
 })
 
-test('band HTSW level opens the pane and explains the last reply at once', async ($, on) => {
+test('band Explain opens the pane; its Kid level explains the last reply (0.52: the levels live in the pane)', async ($, on) => {
   const w = xw(on, { 'hudCmds:sid-a': [], 'hudExplainCtx:sid-a': { reply: 'REPLY-2' } })
   on('ui.render', { component: 'AbovePrompt' }, ($: any, e: any) => { const { Box } = $.ui.resolve(e); return <Box key="engine" /> })
   const band = await $.ui.mount({ plugin: 'ping-personal', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isWorking: false, maxRows: 12, bodyColumns: 120, scroll: { offset: 0, bodyRows: 12 }, view: {} } as any })
-  await band.press({ key: 'btnkid' })
+  await band.press({ key: 'btnexplain' })
   expect(w.opened).toContainEqual({ id: PANE_ID, title: 'Explanation' })
+  expect(w.complete).toHaveLength(0) // opening the pane sends nothing
+  const p = await mountX($)
+  await p.press({ key: 'xmkid' })
+  await p.unmount()
   expect(bodyOf(w.complete[0])).toContain('REPLY-2')
   expect(bodyOf(w.complete[0])).toContain('baby mode')
   await band.unmount()
@@ -381,13 +385,16 @@ test('pane Motion press fills the plain request into an empty prompt box and sta
   await p.unmount()
 })
 
-test('band Motion button opens the pane and fills the same request', async ($, on) => {
+test('band Explain then the pane Motion button fills the same request', async ($, on) => {
   const w = xw(on, { 'hudCmds:sid-a': [] })
   const fills = boxW(on)
   on('ui.render', { component: 'AbovePrompt' }, ($: any, e: any) => { const { Box } = $.ui.resolve(e); return <Box key="engine" /> })
   const band = await $.ui.mount({ plugin: 'ping-personal', surface: 'terminal', component: 'AbovePrompt', props: bandProps })
-  await band.press({ key: 'btnmotion' })
+  await band.press({ key: 'btnexplain' })
   expect(w.opened).toContainEqual({ id: PANE_ID, title: 'Explanation' })
+  const p = await mountX($)
+  await p.press({ key: 'xmmotion' })
+  await p.unmount()
   expect(fills[0]?.text).toContain('ping-hud Motion:')
   await band.unmount()
 })

@@ -1,0 +1,7 @@
+<!--H=260-->
+<svg viewBox="0 0 760 260" role="img" aria-labelledby="t{uid} d{uid}" class="vv-svg"><title id="t{uid}">{title}</title><desc id="d{uid}">{desc}</desc>
+<line class="ln" x1="20" y1="240" x2="740" y2="240"/>
+<!--ITEM-->
+<g class="it{focal}" style="--i:{i}"><rect class="bx" x="{x}" y="{by}" width="{w}" height="{bh}"/><text class="lb" x="{cx}" y="{by2}" text-anchor="middle">{lines}</text></g>
+<!--/ITEM-->
+</svg>

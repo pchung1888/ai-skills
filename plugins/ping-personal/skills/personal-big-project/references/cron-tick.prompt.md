@@ -26,9 +26,10 @@ exception is the cap question in step 3, sent by phone while the run keeps going
    - "refresh" not "ok" and not "skipped...": fix the cause (it names the error) and add a log/skill-friction.md row.
    - "box"."new" not empty: PushNotification each new line in one plain sentence, plus its HINT line when
      there is one (a command the owner may run; never run a HINT yourself).
-   - "cost"."warn" true: PushNotification "Cost: <spent> spent, about <projected> projected against the
-     estimate <estimate> (<ratio>x). Reply trim <what>, or go." Add a log/decisions.md row and keep going;
-     never wait for the answer. When the user answers, copy their words into STATUS.md "Owner decisions".
+   - "pace"."warn" true: weekly quota left barely covers the owner's workdays before the reset. PushNotification
+     the needsOwner sentence run_state.py wrote (run_state.py status shows it) and keep going; never wait for
+     the answer. A "pace"."stop" is already in the action (WAIT, then STOP quota-pace). The cost ratio is
+     shown in reports only; it never phones the owner. When the owner answers, copy their words into STATUS.md "Owner decisions".
    Then do exactly that action:
    - WAIT: nothing.
    - PAUSE: TaskStop the running workflow if any; CronCreate ONE one-shot (recurring false) at the
@@ -40,8 +41,11 @@ exception is the cap question in step 3, sent by phone while the run keeps going
      subagent journal: they lack the final status, so the stage would be marked interrupted. Turn open HIGH or CRITICAL review findings
      into ADDED tasks for the next stage and log each in log/decisions.md.
    - LAUNCH or RETRY: write the stage spec (RETRY: only the returned items) from plan.md, run
-     python "<SKILL_DIR>/scripts/generate.py" stage --state-dir "<STATE_DIR>" --spec <spec>, launch the
-     printed .js with Workflow scriptPath in the background, then run_state.py record launch <stage> <runId>.
+     python "<SKILL_DIR>/scripts/generate.py" stage --state-dir "<STATE_DIR>" --spec <spec>, then dry-run
+     every check once: python "<SKILL_DIR>/scripts/dry_run_checks.py" --state-dir "<STATE_DIR>" --spec <spec>.
+     DRY RUN FAIL: fix the broken check command in the spec (a missing argument, file or environment
+     variable), log it in log/decisions.md, and run both again; never launch with a broken check. Then
+     launch the printed .js with Workflow scriptPath in the background, and run_state.py record launch <stage> <runId>.
    - RESUME: relaunch the same script with resumeFromRunId <runId>, then run_state.py record resumed <stage>.
    - HANDOFF: write a handoff into the STATUS.md Now block (state, next action, resume command),
      run_state.py record handoff, and keep going.
@@ -65,7 +69,9 @@ exception is the cap question in step 3, sent by phone while the run keeps going
    (rule 12). A fix, complaint or premature row also files a skill-friction row by itself.
    Caps: run python "<SKILL_DIR>/scripts/log_row.py" usage --state-dir "<STATE_DIR>". For a new WARN or FULL
    line, PushNotification it in one plain sentence. When a task stopped with "cap reached: <kind>", also
-   PushNotification the question "<kind> cap <cap> reached. Reply raise <kind> to <n>, or stop." and keep
+   PushNotification the question "<kind> cap <cap> reached. Reply raise <kind> to <n>, or stop.", put it on
+   the band with run_state.py record needs-owner --state-dir "<STATE_DIR>" --say "The <kind> cap is reached.
+   Raise it or skip that task?" --choice "raise-cap <kind> <n>" --choice "skip-task <task id>", and keep
    the rest of the run going; never wait for the answer. When the owner answers, run log_row.py raise-cap
    --state-dir "<STATE_DIR>" --kind <kind> --to <n> --note "<their words>", copy their words into STATUS.md
    "Owner decisions", and add the stopped task back as an ADDED task for the next stage.

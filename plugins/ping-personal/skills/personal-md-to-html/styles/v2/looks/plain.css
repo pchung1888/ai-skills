@@ -1,0 +1,34 @@
+/* Look: plain. A quiet page for a boss or a client: white paper, black text, one brick accent,
+   system serif headings and sans body text. No textures, no tilted cards, no outside fonts.
+   Loads after tokens.css, common.css and learn.css. present and draft pages use it when no look is given. */
+body.look-plain {
+  --vv-bg: #ffffff;
+  --vv-surface: #ffffff;
+  --vv-ink: #1a1a1a;
+  --vv-muted: #5c5c5c;
+  --vv-line: #dddddd;
+  --vv-accent: #a63a1c;
+  --vv-accent-ink: #ffffff;
+  --vv-font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --vv-font-body: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --vv-shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  body.look-plain {
+    --vv-bg: #161616;
+    --vv-surface: #161616;
+    --vv-ink: #ececec;
+    --vv-muted: #a8a8a8;
+    --vv-line: #3a3a3a;
+    --vv-accent: #e8825f;
+    --vv-accent-ink: #161616;
+  }
+}
+.look-plain h1 { font: 700 var(--vv-fs-6)/var(--vv-lh-tight) var(--vv-font-display); margin: 0; }
+.look-plain h2 { font-family: var(--vv-font-display); font-weight: 700; }
+.look-plain .vv-key { font-family: var(--vv-font-display); }
+.look-plain .vv-learn { border-top: 1px solid var(--vv-line); }
+.look-plain .vv-fig { border: 1px solid var(--vv-line); border-radius: 4px; background: var(--vv-surface); }
+.look-plain .vv-myth { border: 0; border-left: 3px solid var(--vv-accent); border-radius: 0; background: transparent; }
+.look-plain .vv-probe .vv-note { padding: var(--vv-s-2) 0; border-top: 1px solid var(--vv-line); }
+.look-plain .vv-toc a { border-bottom-color: var(--vv-line); }

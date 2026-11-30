@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
-import { ACTIONS, HTSW_ACTIONS, resolveCmd, stamp, workDir, planSlug, bypassLabel, RED, GREEN, BLUE, YELLOW, ORANGE, PURPLE, CYAN, GRAY, PINK } from './hud-actions'
+import { ACTIONS, PLAN_ACTION, resolveCmd, stamp, workDir, planSlug, bypassLabel, RED, GREEN, BLUE, PURPLE, CYAN, GRAY } from './hud-actions'
 import { layout } from './hud-render'
 import { notePermMode, hudCommand, setBypass } from './register'
 
@@ -32,20 +32,13 @@ test('ACTIONS: commands and args per button', () => {
   expect(by.handoff.cmd).toBe('personal-handoff')
   const c = (bound: string[]) => ({ bound, nowMs: NOW, root: 'R' })
   expect(by.handoff.args(c(['docs/a/g1-audit-tracker.md']))).toBe('--unattended docs/a/g1-audit-tracker.md')
-  expect(ACTIONS.map(a => a.label)).toEqual(['Handoff', 'Plan', 'Next', 'Agents', 'Goals', 'Bypass']) // the Action row (Hide is added when drawn)
+  expect(ACTIONS.map(a => a.label)).toEqual(['Status', 'Explain', 'Next', 'Handoff', 'Bypass']) // the Action row (Hide is added when drawn)
   expect(by.next.cmd).toBe('personal-next') // DEC-10: press only, the skill asks with clickable choices
   expect(by.next.args(c([]))).toBe('now')
-  expect(by.plan.color).toBe(PURPLE)
-  expect(by.goals.cmd).toBe(null)
-  expect(by.agents.cmd).toBe(null) // opens the Agents pane, runs no command
-  expect(by.handoff.color).toBe(GREEN)
-})
-
-test('HTSW_ACTIONS: the pane button, the four levels and Motion run no command; each names its mode (DEC-7, DEC-8)', () => {
-  expect(HTSW_ACTIONS.map(a => a.label)).toEqual(['Pane', 'Simple', 'Explain', 'Kid', 'Deep HTML', 'Motion'])
-  expect(HTSW_ACTIONS.map(a => a.mode)).toEqual(['pane', 'simple', 'explain', 'kid', 'deep', 'motion'])
-  expect(HTSW_ACTIONS.every(a => a.cmd === null)).toBe(true)
-  expect(HTSW_ACTIONS.map(a => a.color)).toEqual([CYAN, YELLOW, BLUE, ORANGE, PURPLE, PINK])
+  expect(PLAN_ACTION.color).toBe(PURPLE) // Plan lives in the Status pane now
+  expect(by.status.cmd).toBe(null) // opens the Status pane, runs no command
+  expect(by.explain.cmd).toBe(null) // opens the Explanation pane, runs no command
+  expect([by.status.color, by.explain.color, by.handoff.color]).toEqual([CYAN, BLUE, GREEN])
 })
 
 test('resolveCmd: exact name, else plugin-prefixed, else undefined', () => {
@@ -71,7 +64,7 @@ test('Deep HTML pages: ET stamp, next to the bound goal, else docs/explain', () 
 })
 
 test('Plan uses the first bound slug, validated, and links the arc skin', () => {
-  const p = ACTIONS.find(a => a.key === 'plan')!
+  const p = PLAN_ACTION
   expect(p.cmd).toBe('html-plan')
   const a = p.args({ bound: ['docs/mod/ping-hud-v2-audit-tracker.md', 'docs/b/g2-audit-tracker.md'], nowMs: NOW, root: 'C:/p/ping-personal' })
   expect(a.startsWith('ping-hud-v2 ')).toBe(true)
@@ -88,59 +81,30 @@ test('resolveCmd: another plugin only when the action names it', () => {
   expect(resolveCmd(['html-plan:html-plan'], 'html-plan')).toBe(undefined)
 })
 
-const PLAN = ['ping-personal:personal-htsw', 'html-plan:html-plan']
-test('Plan hidden without a bound goal', async ($, on) => {
-  bw(on, PLAN)
-  const ui = await $.ui.mount({ plugin: 'ping-personal', surface: 'terminal', component: 'AbovePrompt', props })
-  expect(await ui.find({ key: 'btnplan' })).toBeUndefined()
-  expect(await ui.find({ key: 'btndeep' })).toBeDefined()
-  await ui.unmount()
-})
-
-test('Plan hidden when html-plan is not installed', async ($, on) => {
-  bw(on, ['ping-personal:personal-htsw'], { 'hudGoals:sid-a': [{ root: 'D:/x', path: 'docs/a/g1-audit-tracker.md' }] })
-  const ui = await $.ui.mount({ plugin: 'ping-personal', surface: 'terminal', component: 'AbovePrompt', props })
-  expect(await ui.find({ key: 'btnplan' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('Plan press runs html-plan with the first bound slug', async ($, on) => {
-  const w = bw(on, PLAN, { 'hudGoals:sid-a': [{ root: 'D:/x', path: 'docs/a/g1-audit-tracker.md' }] })
-  const ui = await $.ui.mount({ plugin: 'ping-personal', surface: 'desktop', component: 'AbovePrompt', props })
-  await ui.press({ key: 'btnplan' })
-  expect(w.runs[0]?.command).toBe('html-plan:html-plan')
-  expect(w.runs[0]?.args.startsWith('g1 ')).toBe(true)
-  await ui.unmount()
-})
-
-test('Button rows: Action and HTSW, each labeled; colored labels on both surfaces; an unlisted command is hidden', async ($, on) => {
+test('Action row: labeled, colored labels on both surfaces; an unlisted command is hidden', async ($, on) => {
   bw(on, ['ping-personal:personal-htsw'])
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'ping-personal', surface, component: 'AbovePrompt', props })
-    for (const k of ['btnpane', 'btnsimple', 'btnexplain', 'btnkid', 'btndeep', 'btnmotion', 'btngoals', 'btnagents', 'hide']) expect(await ui.find({ key: k })).toBeDefined()
+    for (const k of ['btnstatus', 'btnexplain', 'btnbypass', 'hide']) expect(await ui.find({ key: k })).toBeDefined()
     expect(await ui.find({ key: 'btnhandoff' })).toBeUndefined() // personal-handoff not listed
     const b = await ui.find({ key: 'btnexplain' }) as any
     if (surface === 'terminal') expect(JSON.stringify(b)).toContain(BLUE) // the label's Text child carries the color
     else expect(JSON.stringify(b)).not.toContain(BLUE) // desktop: native button, plain label
     expect((await ui.find({ key: 'btnexplain' }))?.props?.variant).toBeUndefined()
-    const action = await ui.find({ key: 'buttons' }) as any, htsw = await ui.find({ key: 'htsw' }) as any
+    const action = await ui.find({ key: 'buttons' }) as any
     expect(JSON.stringify(action)).toContain('Action')
-    expect(JSON.stringify(htsw)).toContain('HTSW')
-    expect(JSON.stringify(action)).toContain('btngoals')
-    expect(JSON.stringify(action)).not.toContain('btnsimple') // the levels live in the HTSW row only
-    expect(JSON.stringify(htsw)).toContain('btnsimple')
     if (surface === 'desktop') {
       expect(action.props.columnGap).toBe(1) // DEC-14 follow-up: Desktop buttons were packed edge to edge
-      expect(JSON.stringify(htsw)).toContain(BLUE) // the colored chip before Explain
+      expect(JSON.stringify(action)).toContain(BLUE) // the colored chip before Explain
       expect(JSON.stringify(action)).toContain('\u25cf')
-      expect(JSON.stringify(action)).toContain(CYAN) // Goals chip
+      expect(JSON.stringify(action)).toContain(CYAN) // Status chip
       expect(JSON.stringify(action)).toContain(GRAY) // Hide chip
     } else expect(action.props.columnGap).toBeUndefined() // terminal keeps its [ a ][ b ] look
     await ui.unmount()
   }
 })
 
-test('press: Handoff runs its command with bound tracker paths; an HTSW level runs no command', async ($, on) => {
+test('press: Handoff runs its command with bound tracker paths; Explain opens its pane and runs no command', async ($, on) => {
   const w = bw(on, ALL, { 'hudGoals:sid-a': [{ root: 'D:/x', path: 'docs/a/g1-audit-tracker.md' }] })
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('model.complete', () => ({ value: { isAnswered: true, text: 'answer', usage: { input_tokens: 1, output_tokens: 1 } } }))
@@ -162,39 +126,22 @@ test('press during a turn toasts that it is queued and still hands the run to th
   await ui.unmount()
 })
 
-const SID = '437b481d-d2fd-4db7-8b22-08eabdb3ae01'
-test('Session row: no session name -> first 8 characters of the session id (DEC-15)', async ($, on) => {
-  bw(on, ALL, {}, SID)
-  const ui = await $.ui.mount({ plugin: 'ping-personal', surface: 'desktop', component: 'AbovePrompt', props })
-  expect(await ui.find({ type: 'Text', text: '437b481d' })).toBeDefined()
-  await ui.unmount()
-})
-
-test('Session row: a known session name wins over the short id', async ($, on) => {
-  bw(on, ALL, { [`hudTitle:${SID}`]: 'plugin-desktop-fix-1' }, SID)
-  const ui = await $.ui.mount({ plugin: 'ping-personal', surface: 'desktop', component: 'AbovePrompt', props })
-  expect(await ui.find({ type: 'Text', text: 'plugin-desktop-fix-1' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: '437b481d' })).toBeUndefined()
-  await ui.unmount()
-})
-
-test('row drop order with the button rows: cwd, Model, Forecast, HTSW, then Action; Now always stays', () => {
+test('row drop order with the Action row: Branch, then Model, then Forecast; the Action row stays longest', () => {
   const keys = (maxRows: number, mode?: 'compact') => layout(undefined, { surface: 'desktop', nowMs: NOW, buttons: true, maxRows, mode })!.map(r => r.key)
-  expect(keys(6)).toEqual(['model', 'cwd', 'now', 'forecast', 'buttons', 'htsw'])
-  expect(keys(5)).toEqual(['model', 'now', 'forecast', 'buttons', 'htsw'])
-  expect(keys(4)).toEqual(['now', 'forecast', 'buttons', 'htsw'])
-  expect(keys(3)).toEqual(['now', 'buttons', 'htsw'])
-  expect(keys(2)).toEqual(['now', 'buttons'])
-  expect(keys(1)).toEqual(['now'])
-  expect(keys(12, 'compact')).toEqual(['now', 'forecast', 'buttons', 'htsw'])
+  expect(keys(4)).toEqual(['model', 'cwd', 'forecast', 'buttons'])
+  expect(keys(3)).toEqual(['model', 'forecast', 'buttons'])
+  expect(keys(2)).toEqual(['forecast', 'buttons'])
+  expect(keys(1)).toEqual(['buttons'])
+  expect(keys(12, 'compact')).toEqual(['forecast', 'buttons'])
 })
 
-test('Session row: name first, labels grey and values white; reset label grey, its time white', () => {
+test('Branch row: labels grey and values white; reset label grey, its time white', () => {
   const s = { model: 'Opus', ctxPct: 10, ctxTok: 1, ctxDeltaTok: 0, ctxSpark: [10], samples: [], turnActive: false, lastRefreshMs: NOW,
     usage: { rateLimits: [{ kind: 'five_hour', percentUsed: 11, resetsAt: new Date(NOW + 20 * 60000).toISOString() }] } } as any
-  const r = layout(s, { surface: 'desktop', nowMs: NOW, bodyColumns: 95, title: 'plugin-desktop-fix-1', status: { branch: 'topic/mod', defaultBranch: 'main' }, step: { thinking: 'medium', cacheHitPct: 54 } as any })!
+  const r = layout(s, { surface: 'desktop', nowMs: NOW, bodyColumns: 95, status: { branch: 'topic/mod', defaultBranch: 'main' }, step: { thinking: 'medium', cacheHitPct: 54 } as any })!
   const cwd = r.find(x => x.key === 'cwd')!.spans, model = r.find(x => x.key === 'model')!.spans
-  expect(cwd.find(x => x.t === 'plugin-desktop-fix-1')).toMatchObject({ b: true })
+  expect(cwd.find(x => x.t === 'topic/mod')).toMatchObject({ b: true, keep: true })
+  expect(cwd[1]).toMatchObject({ t: 'Branch   ', d: true })
   expect(model.find(x => x.t === ' think ')).toMatchObject({ d: true })
   expect(model.find(x => x.t === 'medium')?.d).toBeFalsy()
   expect(cwd.find(x => x.t.includes('think'))).toBeUndefined()

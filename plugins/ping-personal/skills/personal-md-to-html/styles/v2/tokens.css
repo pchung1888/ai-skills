@@ -1,0 +1,88 @@
+:root {
+  /* Color. A look overrides these seven. Default values are the neutral treatment-page set. */
+  --vv-bg: #fafafa;          /* page ground */
+  --vv-surface: #ffffff;     /* one raised level: card, tile, figure frame */
+  --vv-ink: #14181f;         /* text and diagram strokes */
+  --vv-muted: #5a6474;       /* captions, secondary labels */
+  --vv-line: #d9dee6;        /* hairlines and borders */
+  --vv-accent: #b3401f;      /* the one focal color */
+  --vv-accent-ink: #ffffff;  /* text on an accent fill */
+
+  /* Derived color. Looks do not override these. */
+  --vv-accent-soft: color-mix(in srgb, var(--vv-accent) 14%, var(--vv-surface));
+  --vv-ink-2: color-mix(in srgb, var(--vv-ink) 60%, var(--vv-bg));  /* fills only, never text */
+  --vv-ink-3: color-mix(in srgb, var(--vv-ink) 28%, var(--vv-bg));
+  --vv-ink-4: color-mix(in srgb, var(--vv-ink) 10%, var(--vv-bg));
+  --vv-ok: #1f7a4d;
+  --vv-warn: #9a5b00;
+
+  /* Type. A look overrides the three families. */
+  --vv-font-display: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --vv-font-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --vv-font-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  --vv-fs-0: .75rem;
+  --vv-fs-1: .875rem;
+  --vv-fs-2: 1rem;
+  --vv-fs-3: 1.25rem;
+  --vv-fs-4: 1.5625rem;
+  --vv-fs-5: 1.953rem;
+  --vv-fs-6: clamp(2.1rem, 4.6vw, 3.6rem);
+  --vv-lh-body: 1.55;
+  --vv-lh-tight: 1.12;
+  --vv-measure: 66ch;        /* longest text line */
+
+  /* Space: a 4 px scale. */
+  --vv-s-1: 4px;
+  --vv-s-2: 8px;
+  --vv-s-3: 12px;
+  --vv-s-4: 16px;
+  --vv-s-5: 24px;
+  --vv-s-6: 32px;
+  --vv-s-7: 48px;
+  --vv-s-8: 64px;
+  --vv-s-9: 96px;
+
+  /* Shape. A look overrides --vv-radius and --vv-shadow. */
+  --vv-radius: 8px;          /* page cards and frames */
+  --vv-radius-svg: 6px;      /* boxes inside a diagram; 10px at most */
+  --vv-stroke: 1.25px;       /* diagram hairline */
+  --vv-stroke-focus: 2.5px;  /* gate outline, focal mark */
+  --vv-shadow: none;
+
+  /* Motion. */
+  --vv-t-fast: 150ms;        /* hover, dim, fade */
+  --vv-t-step: 380ms;        /* one part of a build-up */
+  --vv-t-gap: 70ms;          /* delay between parts */
+  --vv-t-draw: 600ms;        /* a stroke drawing in */
+  --vv-ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+:root[data-theme="dark"] {
+  --vv-bg: #0f1218;
+  --vv-surface: #171b23;
+  --vv-ink: #e8ecf1;
+  --vv-muted: #9aa5b5;
+  --vv-line: #2a3140;
+  --vv-accent: #f0906c;
+  --vv-accent-ink: #0f1218;
+  --vv-ok: #6fcf9a;
+  --vv-warn: #f0b860;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --vv-bg: #0f1218;
+    --vv-surface: #171b23;
+    --vv-ink: #e8ecf1;
+    --vv-muted: #9aa5b5;
+    --vv-line: #2a3140;
+    --vv-accent: #f0906c;
+    --vv-accent-ink: #0f1218;
+    --vv-ok: #6fcf9a;
+    --vv-warn: #f0b860;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --vv-t-fast: 0ms; --vv-t-step: 0ms; --vv-t-gap: 0ms; --vv-t-draw: 0ms; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

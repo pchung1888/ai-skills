@@ -13,6 +13,7 @@ export const fixtures = path.join(evalDir, "fixtures");
 const STEP_TIMEOUT = 30000;
 
 // Playwright lookup: each NODE_PATH entry, then env REV_PW_DIR.
+if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
 export function loadPlaywright() {
   const dirs = (process.env.NODE_PATH || "").split(path.delimiter).filter(Boolean);
   if (process.env.REV_PW_DIR) dirs.push(process.env.REV_PW_DIR);

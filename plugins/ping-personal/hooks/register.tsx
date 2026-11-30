@@ -1,9 +1,10 @@
 import type { Register } from 'claude-code'
-import { collect, snapshot, isOld, isSessionFile, withTurn, parseGoal, activity, waitingText, spawnAct, parseCodex, codexDays, cacheSum, memText, foldTasks, addTime, findTime, type Times, type HudState, type Goal, type Codex, type Status, type Task, type Bg } from './hud-data'
+import { collect, snapshot, isOld, isSessionFile, withTurn, parseGoal, activity, parseCodex, codexDays, cacheSum, memText, parseBox, BOX_DISKS, addTime, findTime, type Times, type HudState, type Codex, type Status } from './hud-data'
 import { layout, drawRows, dur, etTime } from './hud-render'
 import { chip, shouldToast } from './hud-rules'
 import { floorReason } from './hud-floor'
-import { ACTIONS, HTSW_ACTIONS, resolveCmd, planSlug, workDir, stamp, bypassLabel, GRAY, type Action } from './hud-actions'
+import { ACTIONS, PLAN_ACTION, resolveCmd, planSlug, workDir, stamp, bypassLabel, GRAY, YELLOW, type Action } from './hud-actions'
+import { parseRun, runView, stageLines, choiceLabel, choiceArgs, awayText, type Run } from './hud-run'
 import { PANE_ID, MODES, modeOf, emptyData, parsePath, sliceLines, startTopic, park, reopen, clearAll, addAnswer, buildPrompt, costOf, costLine, shouldLock, questionText, motionPrompt, finishMotion, motionSubject, motionAsk, motionAskSubject, motionDispatch, MOTION_BUSY, FILM_RE, QUICK_TIP, SCROLL_HINT, paneScrollText, type ExplainData, type Mode, type Lang, type Scope, type Ctx } from './hud-explain'
 import { agentStart, agentTool, agentEnd, agentEndForeground, agentClear, agentGroups, agentCounts, agentHeader, agentLine, asRows, type AgentRow } from './hud-agents'
 import { paneLabel, paneWord, orderRows, slugOfPath, type PaneRow, pathOk, pathKey, normPath, slugOf, goalSlug, matchSlug, clean, beacons, pendingTick, mergeToasts, classify, parseGitLog, type Tracked, type Pending } from './hud-goals'
@@ -18,8 +19,8 @@ export const register: Register = on => {
     const rows = await bandRows($, e)
     if (!rows) return below
     const ui = $.ui.resolve(e), mini = rows[0]?.key === 'mini'
-    const btns = mini ? undefined : await buttonsRow($, ui, e.surface === 'desktop')
-    const ours = drawRows(ui, rows, e.surface === 'desktop', mini ? miniRow($, ui) : btns!.action, btns?.htsw)
+    const slots = mini ? { mini: miniRow($, ui) } : await bandSlots($, ui, e.surface === 'desktop')
+    const ours = drawRows(ui, rows, e.surface === 'desktop', slots)
     if (!other) return ours
     const { Box } = ui
     return <Box key="hudwrap" flexDirection="column">{below}{ours}</Box>
@@ -53,6 +54,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     try { $.ui.status(undefined) } catch {} // a pane's scroll position is stale once the person moves on
     await noteTime($, 'user', e.text)
+    await noteRunAt($)
     // A sent Motion request: the main model is told to start the film agent (DEC-8), with the brief kept aside.
     const add = await motionAskContext($, String(e.text ?? '')).catch(() => undefined)
     return next(add ? { ...e, context: [...((e as any).context ?? []), add] } : e)
@@ -63,24 +65,24 @@ export const register: Register = on => {
     return next(e)
   })
   on('session.start', async ($, e, next) => {
-    await note($, 'hudBg', []) // agents of an earlier process are gone after a (re)start
     await note($, 'hudBypass', false) // live bypass never outlives a (re)start: the user presses the button again
-    await $.command.register({ name: 'personal-hud', description: 'ping-hud band: on, off, compact, mini, goals, agents, explain, motion [what to explain], or glyphs ascii|unicode', argumentHint: 'on|off|compact|mini|goals|agents|explain|motion [subject]|glyphs ascii|unicode' }).catch(() => undefined)
+    await $.command.register({ name: 'personal-hud', description: 'ping-hud band: on, off, compact, mini, status, goals, agents, explain, motion [what to explain], or glyphs ascii|unicode', argumentHint: 'on|off|compact|mini|status|goals|agents|explain|motion [subject]|glyphs ascii|unicode' }).catch(() => undefined)
     await $.agent.register(FILM_AGENT_SPEC).catch(() => undefined) // not registered: a Motion press is refused, never widened
     await cmdNames($)
     await status($)
     await safe($, true)
     await unbindGone($)
     await readStatusLine($)
+    await refreshRun($, true)
+    runTicker($)
     try { $.ui.invalidate('ui.render') } catch {}
     return next(e)
   })
   // A failure answers with its reason, so the chat never shows only "no command.run hook answered it".
   on('command.run', { command: 'personal-hud' }, async ($, e) => hudCommand($, e.args))
     .catch(($, e, next) => ({ text: `ping-hud: /personal-hud ${String((e as any).args ?? '')} failed (${next.error.kind}${next.error.message ? `: ${next.error.message}` : ''})` }))
-  // The session's name (Desktop sidebar or /rename) arrives only on the classic hook inputs.
-  on('classic.SessionStart', async ($, e, next) => { await titleNote($, (e as any).session_title); return next(e) }).catch(($, e, next) => next(e))
-  on('classic.UserPromptSubmit', async ($, e, next) => { await titleNote($, (e as any).session_title); await notePermMode($, e); return next(e) }).catch(($, e, next) => next(e))
+  on('classic.UserPromptSubmit', async ($, e, next) => { await notePermMode($, e); return next(e) }).catch(($, e, next) => next(e))
+  on('ui.render', { component: 'Pane', requestId: 'hud-status' }, async ($, e) => statusPane($, e))
   on('ui.render', { component: 'Pane', requestId: 'hud-goals' }, async ($, e) => goalsPane($, e))
   on('ui.render', { component: 'Pane', requestId: 'hud-agents' }, async ($, e) => agentsPane($, e))
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, async ($, e) => explainPane($, e))
@@ -105,11 +107,8 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     // A subagent's own turn end: its agent finished. The main turn's turn.complete carries no agentId.
     if (e.agentId) {
-      void agentsDo($, (rows, t) => agentEnd(rows, String(e.agentId), t, (e as any).reason))
-      await bgDone($, String(e.agentId))
+      await agentsDo($, (rows, t) => agentEnd(rows, String(e.agentId), t, (e as any).reason)) // the row is final before the event returns
       await motionDone($, String(e.agentId), String((e as any).answer ?? ''))
-      // Between turns nothing else resets Now, so settle it; mid-turn the main turn owns it.
-      if (!((await mine($, 'hud').catch(() => undefined)) as HudState | undefined)?.turnActive) await endTurnNow($)
       return next(e)
     }
     await noteTime($, 'assistant', e.answer)
@@ -120,8 +119,8 @@ export const register: Register = on => {
     await status($)
     await safe($, false)
     await turnFlag($, false)
-    await endTurnNow($)
     await goalTurn($)
+    await refreshRun($)
     // Store writes do not redraw; the turn's last draw happened before these, so ask for one.
     try { $.ui.invalidate('ui.render') } catch {}
     return next(e)
@@ -129,11 +128,11 @@ export const register: Register = on => {
   on('turn.step', async function* ($, e, next) {
     const r = yield* next(e)
     const prev = await mine($, 'hudStep').catch(() => undefined)
-    await note($, 'hudStep', { thinking: e.effort, ...cacheSum(prev, r?.usage) })
+    await note($, 'hudStep', { thinking: e.effort, ...cacheSum(prev, r?.usage), tMs: await $.clock.now() }) // tMs: the cache clock starts here
     return r
   })
-  // Counts background and workflow agents so Now does not say idle while they run.
-  // Keyed by the started agent's own id (AgentSpawnResult.agentId); tool_use_id is shared by a workflow run's agents.
+  // Lists started agents in the Agents pane, keyed by the agent's own id (AgentSpawnResult.agentId);
+  // tool_use_id is shared by a workflow run's agents.
   // The film agent (Motion, DEC-8) starts only for a pending Motion request: the main model's short Agent call gets
   // the stored film brief as its prompt, so the main chat never retypes it; any other film-maker spawn is refused.
   on('agent.spawn', async ($, e, next) => {
@@ -145,12 +144,9 @@ export const register: Register = on => {
     if (film && (r as any)?.agentId) await filmStarted($, String((r as any).agentId))
     if ((r as any)?.deny) return r // refused: no agent started, nothing to count or list
     const aid = (r as any)?.agentId, bg = !!(e.background || e.workflow)
-    // One id for the band count and the pane row; without the engine's id no tool or end event can reach the row.
+    // The pane row's id; without the engine's id no tool or end event can reach the row.
     const id = aid ? String(aid) : e.workflow ? `${e.workflow.runId}:${e.workflow.agentIndex}` : `${e.description}:${await $.clock.now()}`
-    void agentsDo($, (rows, t) => agentStart(rows, { id, type: e.subagentType, desc: e.description, run: e.workflow?.runId, idx: e.workflow?.agentIndex, bg, tracked: !!aid }, t))
-    if (bg) {
-      await bgAdd($, id, spawnAct(e), await $.clock.now())
-    }
+    await agentsDo($, (rows, t) => agentStart(rows, { id, type: e.subagentType, desc: e.description, run: e.workflow?.runId, idx: e.workflow?.agentIndex, bg, tracked: !!aid }, t))
     return r
   })
   // Live bypass (the Bypass button): after every rule and PreToolUse hook has decided,
@@ -176,21 +172,20 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
   on('tool.call', async ($, e, next) => {
-    // Now shows the main session's own work; a subagent's call (it carries agentId) must not hide the agent count.
-    if (!(e as any).agentId) await setNow($, activity(e))
-    else void agentsDo($, (rows, t) => agentTool(rows, String((e as any).agentId), activity(e), t)) // not awaited: the tool never waits on the pane
+    // A subagent's call (it carries agentId) updates its Agents pane row.
+    if ((e as any).agentId) void agentsDo($, (rows, t) => agentTool(rows, String((e as any).agentId), activity(e), t)) // not awaited: the tool never waits on the pane
     const startMs = await $.clock.now()
     const r = await next(e)
-    await taskNote($, e, r)
     await goalTool($, e, startMs)
     return r
   }).catch(($, e, next) => next(e)) // the band never blocks a tool
 }
 
 // $.store is one file shared by every session on the machine, so per-session keys carry the
-// session id ('hudNow:<id>'). hudMode, hudGlyphs and hudStatusLine stay machine-wide.
-// 'hudGoal' is no longer written; it stays listed so pruneStore clears keys an older version left behind.
-const PER_SESSION = ['hud', 'hudNow', 'hudGoal', 'hudStatus', 'hudStep', 'hudToast', 'hudSeen', 'hudTasks', 'hudBg', 'hudGoals', 'hudGoalRows', 'hudPane', 'hudGoalPending', 'hudGoalToast', 'hudQueue', 'hudTimes', 'hudTitle', 'hudCmds', 'hudAgents', 'hudExplain', 'hudExplainCtx', 'hudBypass', 'hudPermMode']
+// session id ('hud:<id>'). hudMode, hudGlyphs and hudStatusLine stay machine-wide.
+// No longer written, kept listed so pruneStore clears copies an older version left behind:
+// hudGoal, hudTitle, hudNow, hudTasks, hudBg, hudGoalRows.
+const PER_SESSION = ['hud', 'hudNow', 'hudGoal', 'hudStatus', 'hudStep', 'hudToast', 'hudSeen', 'hudTasks', 'hudBg', 'hudGoals', 'hudGoalRows', 'hudPane', 'hudGoalPending', 'hudGoalToast', 'hudQueue', 'hudTimes', 'hudTitle', 'hudCmds', 'hudAgents', 'hudExplain', 'hudExplainCtx', 'hudBypass', 'hudPermMode', 'hudRun', 'hudRunAt', 'hudDisk0']
 async function own($: any, key: string): Promise<string> { return `${key}:${await $.session.id()}` }
 async function mine($: any, key: string): Promise<any> { return $.store.get(await own($, key)) }
 
@@ -214,13 +209,7 @@ export async function note($: any, key: string, v: unknown) {
   try { await $.store.set(await own($, key), v) } catch {}
 }
 
-// hudNow changes what the band shows; between turns nothing else redraws, so ask for one.
-export async function setNow($: any, v: string) {
-  await note($, 'hudNow', v)
-  try { $.ui.invalidate('ui.render') } catch {}
-}
-
-// bgAdd/bgDone are read-modify-write on one key; one chain runs them in order so no update is lost.
+// Agents pane updates are read-modify-write on one key; one chain runs them in order so no update is lost.
 let bgQueue: Promise<unknown> = Promise.resolve()
 function bgSerial(fn: () => Promise<void>): Promise<void> {
   const r = bgQueue.then(fn, fn)
@@ -228,16 +217,7 @@ function bgSerial(fn: () => Promise<void>): Promise<void> {
   return r
 }
 
-// Background agents started in this session; the band says 'waiting' instead of 'idle' while any run.
-export function bgAdd($: any, id: string, act: string, tMs: number) {
-  return bgSerial(async () => { try {
-    const bg = ((await mine($, 'hudBg')) as Bg[] | undefined) ?? []
-    await note($, 'hudBg', [...bg.filter(b => b.id !== id), { id, act, tMs }])
-    $.ui.invalidate('ui.render')
-  } catch {} })
-}
-
-// Agents pane rows: read-modify-write on the same chain as hudBg, so parallel agents never lose an update.
+// Agents pane rows: parallel agents never lose an update.
 // The clock is read inside the chain, so a row's times follow the order its events were applied.
 // Redraws only while the pane is open; a failed write is reported once per session as a toast.
 export function agentsDo($: any, fn: (rows: AgentRow[], nowMs: number) => AgentRow[]) {
@@ -260,28 +240,6 @@ export function agentsTicker($: any) {
       try { $.ui.invalidate('ui.render') } catch {}
     })
   } catch { agentsTick = undefined }
-}
-
-// Removes a finished agent from this session's background list and asks for a redraw.
-export function bgDone($: any, id: string) {
-  return bgSerial(async () => { try {
-    const bg = ((await mine($, 'hudBg')) as Bg[] | undefined) ?? []
-    await note($, 'hudBg', bg.filter(b => b.id !== id))
-    $.ui.invalidate('ui.render')
-  } catch {} })
-}
-
-// End of a turn: 'idle' only when no background agent is still running.
-export async function endTurnNow($: any) {
-  await setNow($, waitingText((await mine($, 'hudBg').catch(() => undefined)) as Bg[] | undefined) ?? 'idle')
-}
-
-// Folds a TodoWrite / TaskCreate / TaskUpdate / TaskList call into this session's task list.
-export async function taskNote($: any, e: any, r: any) {
-  try {
-    const t = foldTasks((await mine($, 'hudTasks')) as Task[] | undefined, e, r)
-    if (t) await note($, 'hudTasks', t)
-  } catch {}
 }
 
 // ---- goal binding: which audit trackers this session tracks (hudGoals), waits for (hudGoalPending) and told the owner about (hudGoalToast) ----
@@ -332,28 +290,10 @@ async function toastIn($: any, key: string, text: string): Promise<boolean> {
   return true
 }
 
-// Bound trackers -> parsed progress for the band; slug and title are cleaned, unreadable or missing files are left out.
-export async function readBound($: any, tracked: Tracked[]): Promise<Goal[]> {
-  const out: Goal[] = []
-  for (const t of tracked) {
-    try {
-      const slug = slugOfPath(t.path), g = parseGoal(String(await $.fs.read(`${t.root}/${t.path}`)), slug)
-      out.push(g ? { ...g, slug: clean(slug), step: clean(g.step) } : { slug: clean(slug), done: 0, total: 0, step: 'unreadable' }) // total 0 = unreadable
-    } catch {}
-  }
-  return out
-}
-
-// Re-reads the bound trackers into hudGoalRows, which the band draws; called on bind, unbind and each turn end.
-async function refreshRows($: any): Promise<void> {
-  await note($, 'hudGoalRows', await readBound($, ((await mine($, 'hudGoals')) as Tracked[] | undefined) ?? []))
-}
-
 async function addBound($: any, root: string, path: string): Promise<void> {
   const cur = ((await mine($, 'hudGoals')) as Tracked[] | undefined) ?? [], w = isWin(root), p = normPath(path)
   if (cur.some(t => t.root === root && pathKey(t.path, w) === pathKey(p, w))) return
   await note($, 'hudGoals', [...cur, { root, path: p }])
-  await refreshRows($)
   try { $.ui.invalidate('ui.render') } catch {}
 }
 
@@ -501,7 +441,6 @@ async function unbindIn($: any): Promise<void> {
   }
   if (!gone.length) return
   await note($, 'hudGoals', cur.filter(t => !gone.includes(t)))
-  await refreshRows($)
   try { $.ui.invalidate('ui.render') } catch {}
   await toastMany($, gone.map(t => ({
     key: `gone:${pathKey(t.path, isWin(t.root))}`,
@@ -516,13 +455,12 @@ function unbindPath($: any, root: string, path: string): Promise<void> {
     const next = cur.filter(t => !(t.root === root && pathKey(t.path, w) === pathKey(path, w)))
     if (next.length === cur.length) return
     await note($, 'hudGoals', next)
-    await refreshRows($)
     try { $.ui.invalidate('ui.render') } catch {}
   })
 }
 
 export function unbindGone($: any): Promise<void> {
-  return goalSerial(async () => { await unbindIn($); await refreshRows($) })
+  return goalSerial(() => unbindIn($))
 }
 
 // True when a tool call's text arguments name a bound tracker path.
@@ -556,7 +494,7 @@ async function goalTool($: any, e: any, startMs: number): Promise<void> {
 
 // Main turn end: pending slugs age one turn; bound trackers that are gone or finalized are dropped.
 async function goalTurn($: any): Promise<void> {
-  await goalSerial(async () => { await recheckPending($, true); await unbindIn($); await refreshRows($) })
+  await goalSerial(async () => { await recheckPending($, true); await unbindIn($) })
 }
 
 // Drops other sessions' keys not refreshed for 7 days (by 'hudSeen:<id>'), and pre-session-id bare keys.
@@ -629,28 +567,128 @@ export async function readCodex($: any, nowMs: number): Promise<Codex | null> {
   return null
 }
 
-// Used/total RAM: /proc/meminfo on Linux, CIM via PowerShell on Windows; anything else -> undefined.
-async function readMem($: any): Promise<string | undefined> {
+// Memory and disk for the Branch row: /proc/meminfo on Linux (no disks), one PowerShell call on Windows that prints
+// total and free memory KB, committed %, then '<drive> <free bytes>' per fixed disk (parseBox reads it).
+// The first disk reading of the session is kept in hudDisk0, so a 1 GB drop since then turns amber.
+async function readBox($: any): Promise<Pick<Status, 'mem' | 'memPct' | 'disks'>> {
   try {
     if (await $.fs.exists('/proc/meminfo')) {
       const t = String(await $.fs.read('/proc/meminfo'))
       const kb = (k: string) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(t)?.[1])
-      return memText(kb('MemTotal'), kb('MemAvailable'))
+      return { mem: memText(kb('MemTotal'), kb('MemAvailable')) }
     }
     const r = await $.process.run(['powershell', '-NoProfile', '-Command',
-      '$o = Get-CimInstance Win32_OperatingSystem; "$($o.TotalVisibleMemorySize) $($o.FreePhysicalMemory)"'], { timeoutMs: 10000 })
-    const [t, f] = String(r.stdout).trim().split(/\s+/).map(Number)
-    return memText(t, f)
-  } catch { return undefined }
+      '$o = Get-CimInstance Win32_OperatingSystem; $m = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory; "$($o.TotalVisibleMemorySize) $($o.FreePhysicalMemory) $($m.PercentCommittedBytesInUse)"; Get-CimInstance Win32_LogicalDisk -Filter "DriveType=3" | ForEach-Object { "$($_.DeviceID) $($_.FreeSpace)" }'], { timeoutMs: 15000 })
+    const disk0 = (await mine($, 'hudDisk0').catch(() => undefined)) as Record<string, number> | undefined
+    const box = parseBox(String(r.stdout), disk0)
+    if (!disk0 && box.disks?.length) await note($, 'hudDisk0', Object.fromEntries(box.disks.filter(d => BOX_DISKS.includes(d.name)).map(d => [d.name, d.freeGB])))
+    return box
+  } catch { return {} }
 }
 
-// Status fields for the cwd row and the Codex cells; runs on session start and turn.complete only.
+// Status fields for the Branch row and the Codex cells; runs on session start and turn.complete only.
 async function status($: any) {
   try {
     const cwd = await $.session.cwd()
-    const s: Status = { ...(await gitInfo($, cwd)), mem: await readMem($), codex: await readCodex($, await $.clock.now()).catch(() => null) }
+    const s: Status = { ...(await gitInfo($, cwd)), ...(await readBox($)), codex: await readCodex($, await $.clock.now()).catch(() => null) }
     await note($, 'hudStatus', s)
   } catch {}
+}
+
+// ---- Run row (0.52): the live /personal-big-project run of this repo, read from its run-state.json ----
+
+// State folders a run can live in: docs/<slug>/autopilot under the repo root, and the same inside each worktree.
+async function runDirs($: any, root: string): Promise<string[]> {
+  const out: string[] = []
+  const scan = async (base: string, prefix: string) => {
+    if (!(await $.fs.exists(`${root}/${base}`))) return
+    for (const d of await $.fs.list(`${root}/${base}`)) {
+      if (d.kind === 'dir' && (await $.fs.exists(`${root}/${base}/${d.name}/autopilot/run-state.json`))) out.push(`${prefix}${d.name}/autopilot`)
+    }
+  }
+  await scan('docs', 'docs/')
+  if (await $.fs.exists(`${root}/.claude/worktrees`)) {
+    for (const w of await $.fs.list(`${root}/.claude/worktrees`)) if (w.kind === 'dir') await scan(`.claude/worktrees/${w.name}/docs`, `.claude/worktrees/${w.name}/docs/`)
+  }
+  return out
+}
+
+// Finds the live run (the newest tick wins when two are live) and keeps it in hudRun; none -> the key is cleared.
+// scan = list the folders again (session start, Status pane, every 10 minutes); otherwise only the folders found last
+// time are re-read, so a turn end never lists docs/. The draw hook only reads the store.
+let runFolders: { root: string; dirs: string[] } | undefined
+export async function refreshRun($: any, scan = false): Promise<void> {
+  try {
+    const root = normPath((await docsRoot($).catch(() => null)) ?? String(await $.session.cwd()).replace(/[\\/]+$/, ''))
+    if (scan || runFolders?.root !== root) {
+      if (!scan) return
+      runFolders = { root, dirs: await runDirs($, root) }
+    }
+    const nowMs = await $.clock.now()
+    let best: Run | null = null
+    for (const dir of runFolders.dirs) {
+      const read = (f: string) => $.fs.read(`${root}/${dir}/${f}`).then(String, () => '')
+      const r = parseRun(dir, await read('run-state.json'), await read('inputs.json'), nowMs)
+      if (r && (!best || r.tickMs > best.tickMs)) best = r
+    }
+    const prev = await mine($, 'hudRun').catch(() => undefined)
+    if (JSON.stringify(prev ?? null) === JSON.stringify(best)) return
+    await note($, 'hudRun', best)
+    try { $.ui.invalidate('ui.render') } catch {}
+  } catch {}
+}
+
+// Once a minute: re-read the run (another session drives it, so no hook here fires on its ticks); list again every 10th.
+let runTick: { cancel: () => void } | undefined, runTicks = 0
+function runTicker($: any) {
+  if (runTick) return
+  try { runTick = $.clock.every(60000, () => refreshRun($, ++runTicks % 10 === 0)) } catch { runTick = undefined }
+}
+
+// On each prompt: when it was sent and how many steps the run had done, for the away summary.
+async function noteRunAt($: any) {
+  try {
+    const r = (await mine($, 'hudRun')) as Run | null | undefined
+    await note($, 'hudRunAt', { ms: await $.clock.now(), done: r?.done ?? 0 })
+  } catch {}
+}
+
+// The Run row view at draw time: live check, sentence, and the away summary.
+async function runOf($: any, nowMs: number) {
+  const r = (await mine($, 'hudRun').catch(() => undefined)) as Run | null | undefined
+  if (!r || nowMs - r.tickMs > 3600000) return undefined
+  const at = (await mine($, 'hudRunAt').catch(() => undefined)) as { ms: number; done: number } | undefined
+  return { run: r, view: runView(r, nowMs, awayText(at?.ms, nowMs, at?.done ?? r.done, r.done)) }
+}
+
+// Puts text in the prompt box for the user to send with Enter; a draft already there is never overwritten.
+async function fillPrompt($: any, text: string, what: string) {
+  try {
+    const box = await $.prompt.read()
+    if (String(box?.text ?? '').trim()) { try { $.ui.toast(`ping-hud: your prompt box has a draft, so ${what} left it alone. Send or clear it, then press again.`) } catch {}; return }
+    const r = await $.prompt.fill({ text, mode: 'replace' })
+    if (r?.isFilled === false) { try { $.ui.toast(`ping-hud: ${what} could not reach the prompt box. Type it yourself: ${text}`) } catch {} }
+  } catch { try { $.ui.toast(`ping-hud: ${what} could not reach the prompt box. Type it yourself: ${text}`) } catch {} }
+}
+
+// A needs-you choice: the answer command (built from the fixed verb list, never from file text) goes in the prompt box.
+async function pressChoice($: any, dir: string, c: { verb: string; args: string[] }) {
+  const args = choiceArgs(dir, c)
+  if (!args) return
+  const names = ((await mine($, 'hudCmds').catch(() => undefined)) as string[] | undefined) ?? []
+  await fillPrompt($, `/${resolveCmd(names, 'personal-big-project') ?? 'personal-big-project'} ${args}`, 'the answer')
+}
+
+// Keep warm: one cheap prompt that re-reads the cached context before it expires. The user presses Enter.
+export const KEEP_WARM = 'Keep-warm ping: reply with the single word ok and do nothing else.'
+
+// The needs-you buttons of a run, one per choice with a plain label and a safe command; keyPrefix keeps band and pane keys apart.
+function choiceButtons($: any, ui: any, r: Run, keyPrefix: string) {
+  const { Button, Text } = ui
+  return (r.needs?.choices ?? []).map((c, i) => {
+    const label = choiceLabel(c)
+    return label && choiceArgs(r.dir, c) ? <Button key={`${keyPrefix}${i}`} label={label} onPress={() => pressChoice($, r.dir, c)}><Text key={`${keyPrefix}t${i}`} color={YELLOW}>{label}</Text></Button> : null
+  }).filter(Boolean)
 }
 
 // Reads usage, folds it into the stored state, writes the snapshot. Returns the new state.
@@ -679,21 +717,14 @@ async function prune($: any, nowMs: number): Promise<number> {
 
 // Reads stored state and settings into rows; the layout is cheap, so no row cache.
 async function bandRows($: any, e: any) {
-  const mode = await $.store.get('hudMode')
+  const mode = await $.store.get('hudMode'), nowMs = await $.clock.now()
   return layout((await mine($, 'hud')) as HudState | undefined, {
-    buttons: true, title: (await mine($, 'hudTitle').catch(() => undefined)) || (String(await $.session.id().catch(() => '')).slice(0, 8) || undefined), // DEC-15: no name -> short id
-    surface: e.surface, bodyColumns: e.props.bodyColumns, maxRows: e.props.maxRows,
+    buttons: true, surface: e.surface, bodyColumns: e.props.bodyColumns, maxRows: e.props.maxRows,
     mode, glyphs: await $.store.get('hudGlyphs'),
-    statusLinePresent: await $.store.get('hudStatusLine'), nowMs: await $.clock.now(),
+    statusLinePresent: await $.store.get('hudStatusLine'), nowMs,
     cwd: await $.session.cwd().catch(() => undefined),
-    now: await mine($, 'hudNow'), goals: ((await mine($, 'hudGoalRows')) as Goal[] | undefined) ?? [],
-    status: await mine($, 'hudStatus'), step: await mine($, 'hudStep'), tasks: await mine($, 'hudTasks'),
+    status: await mine($, 'hudStatus'), step: await mine($, 'hudStep'), run: (await runOf($, nowMs))?.view,
   })
-}
-
-// Stores the session name when the classic input carries one; a blank one changes nothing.
-async function titleNote($: any, t: unknown) {
-  if (typeof t === 'string' && t.trim()) await note($, 'hudTitle', clean(t.trim()))
 }
 
 // Command names, read at session.start and turn.complete: the draw hook only reads the stored list,
@@ -702,18 +733,16 @@ async function cmdNames($: any) {
   try { await note($, 'hudCmds', ((await $.command.list()) as { name: string }[]).map(c => c.name)) } catch {}
 }
 
-// Two labeled button rows (DEC-7). Action: one Button per action whose command this session lists (Goals and
-// Agents always; Plan only while a goal with a plain slug is bound), then Hide. HTSW: the Explanation pane and the
-// four explanation levels, which answer in the pane.
+// The band's drawn slots (D11): the Action row (one Button per action whose command this session lists, then Hide),
+// the needs-you choices row of a live run, and Keep warm at the end of the Branch row.
 // Terminal labels are colored Text. Desktop draws a native button, given the plain label only, so a
 // colored dot goes before it (DEC-14) and the row gets a one-unit gap between items.
-async function buttonsRow($: any, ui: any, desktop = false) {
+async function bandSlots($: any, ui: any, desktop = false) {
   const names = ((await mine($, 'hudCmds').catch(() => undefined)) as string[] | undefined) ?? []
-  const bound = (((await mine($, 'hudGoals').catch(() => undefined)) as Tracked[] | undefined) ?? []).map(t => t.path)
   const { Box, Text, Button } = ui
   const bypassOn = !!(await mine($, 'hudBypass').catch(() => undefined))
   const permMode = (await mine($, 'hudPermMode').catch(() => undefined)) as string | undefined
-  const shown = ACTIONS.filter(a => (!a.cmd || resolveCmd(names, a.cmd, a.plugin)) && (a.needs !== 'goal' || planSlug(bound)))
+  const shown = ACTIONS.filter(a => !a.cmd || resolveCmd(names, a.cmd, a.plugin))
     .map(a => (a.key === 'bypass' ? { ...a, ...bypassLabel(bypassOn, permMode) } : a))
   const hide: Action = { key: 'hide', label: 'Hide', color: GRAY, cmd: null, args: () => '' }
   const go = (a: Action) => () => (a.key === 'hide' ? hideBand($) : press($, a, names))
@@ -729,7 +758,14 @@ async function buttonsRow($: any, ui: any, desktop = false) {
         <Text key={`lbl${key}`} dimColor>{` ${name.padEnd(8)} `}</Text>
         {items.map(a => <Button key={bkey(a)} label={a.label} onPress={go(a)}><Text key={`btnt${a.key}`} color={a.color}>{a.label}</Text></Button>)}
       </Box>
-  return { action: row('buttons', 'Action', [...shown, hide]), htsw: row('htsw', 'HTSW', HTSW_ACTIONS) }
+  const run = (await runOf($, await $.clock.now()))?.run
+  const choices = run?.needs ? choiceButtons($, ui, run, 'choice') : []
+  const lbl = (key: string, name: string) => <Text key={`lbl${key}`} dimColor>{desktop ? name : ` ${name.padEnd(8)} `}</Text>
+  return {
+    buttons: row('buttons', 'Action', [...shown, hide]),
+    choices: choices.length ? <Box key="choices" flexDirection="row" columnGap={desktop ? 1 : undefined}>{[lbl('choices', 'Answer'), ...choices]}</Box> : null,
+    keepwarm: <Button key="keepwarm" label="Keep warm" onPress={() => fillPrompt($, KEEP_WARM, 'Keep warm')}><Text key="keepwarmt" color={YELLOW}>{' [Keep warm]'}</Text></Button>,
+  }
 }
 
 // Hide: the band becomes one row, `ping-hud [ Show ]`. The mode it came from is kept in hudModePrev for Show.
@@ -760,13 +796,14 @@ function miniRow($: any, ui: any) {
 // A press runs the action's command as if typed; the engine queues it until the session is idle.
 export async function press($: any, a: Action, names: string[]) {
   try {
-    if (a.mode) { await pressHtsw($, a); return }
+    if (a.key === 'status') { await openStatus($); return }
+    if (a.key === 'explain') { await openExplain($); return }
     if (a.key === 'bypass') {
       const on = !!(await mine($, 'hudBypass'))
       if (!on && (await mine($, 'hudPermMode')) === 'bypassPermissions') { $.ui.toast('ping-hud: this session itself is in bypass mode. Press Shift+Tab to leave it.'); return }
       await setBypass($, !on); return
     }
-    if (!a.cmd) { await (a.key === 'agents' ? openAgents($) : openGoals($)); return }
+    if (!a.cmd) return
     const command = resolveCmd(names, a.cmd, a.plugin)
     if (!command) return
     const bound = (((await mine($, 'hudGoals')) as Tracked[] | undefined) ?? []).map(t => t.path)
@@ -813,7 +850,7 @@ async function readStatusLine($: any) {
   try { await $.store.set('hudStatusLine', !!(await $.settings.read()).statusLine) } catch {}
 }
 
-const USAGE = 'Usage: /personal-hud on|off|compact|mini | /personal-hud goals | /personal-hud agents | /personal-hud explain | /personal-hud bypass [off] | /personal-hud motion [subject] | /personal-hud glyphs ascii|unicode'
+const USAGE = 'Usage: /personal-hud on|off|compact|mini | /personal-hud status | /personal-hud goals | /personal-hud agents | /personal-hud explain | /personal-hud bypass [off] | /personal-hud motion [subject] | /personal-hud glyphs ascii|unicode'
 
 // The Goals pane's data, kept in hudPane: one parsed row per tracker (path = '<root>/<rel>'), whether hidden rows
 // show, and which row is waiting for its archive confirm.
@@ -970,6 +1007,52 @@ async function agentsPane($: any, e: any) {
   )
 }
 
+// Status pane (0.52, D2/D11): the live run's card (its sentence, one plain line per step, the needs-you buttons),
+// this session's subagents, then [ Goals ] (the Goals list with clean up) and [ Plan ] while a goal is bound.
+export async function openStatus($: any): Promise<{ text: string }> {
+  try {
+    await refreshRun($, true)
+    const placed = await $.ui.open({ id: 'hud-status', title: 'Status' })
+    agentsOpen = true
+    agentsTicker($)
+    try { $.ui.invalidate('ui.render') } catch {}
+    if (placed?.isPlaced === false) return { text: `ping-hud: Status pane opened but not shown${placed.reason ? `: ${placed.reason}` : ''}` }
+    return { text: 'ping-hud: Status pane opened' }
+  } catch { return { text: 'ping-hud: could not open the Status pane' } }
+}
+
+async function statusPane($: any, e: any) {
+  const ui = $.ui.resolve(e), { Box, Text, Button } = ui
+  const nowMs = await $.clock.now(), ro = await runOf($, nowMs)
+  const rows = asRows(await mine($, 'hudAgents'))
+  const names = ((await mine($, 'hudCmds').catch(() => undefined)) as string[] | undefined) ?? []
+  const bound = (((await mine($, 'hudGoals').catch(() => undefined)) as Tracked[] | undefined) ?? []).map(t => t.path)
+  const plan = resolveCmd(names, PLAN_ACTION.cmd!, PLAN_ACTION.plugin) && planSlug(bound)
+  return (
+    <Box key="status" flexDirection="column">
+      <Text key="ssh" dimColor>{SCROLL_HINT}</Text>
+      <Text key="srh" bold>Big run</Text>
+      {ro ? <Text key="srs" color={ro.view.needs ? 'yellow' : undefined} bold={!!ro.view.needs}>{ro.view.needs ? `Needs you: ${ro.view.text}` : ro.view.text}</Text>
+        : <Text key="srn" dimColor>no big run is live in this repo</Text>}
+      {ro ? stageLines(ro.run).map((l, i) => <Text key={`srl${i}`} dimColor>{`  ${l}`}</Text>) : null}
+      {ro?.run.needs ? <Box key="src" flexDirection="row" columnGap={1}>{choiceButtons($, ui, ro.run, 'schoice')}</Box> : null}
+      <Text key="sah" bold>{agentHeader(rows, nowMs)}</Text>
+      {!rows.length ? <Text key="sanone" dimColor>no agents started in this session yet</Text> : null}
+      {agentGroups(rows).map(g => (
+        <Box key={`sag:${g.key}`} flexDirection="column">
+          <Text key={`sagt:${g.key}`} bold>{g.title}</Text>
+          {g.rows.map(x => <Text key={`sar:${x.id}`} dimColor={x.endMs !== undefined} color={x.outcome === 'failed' ? 'red' : undefined}>{`  ${agentLine(x, nowMs)}`}</Text>)}
+        </Box>
+      ))}
+      <Box key="sb" flexDirection="row" columnGap={1}>
+        <Button key="sgoals" onPress={() => openGoals($)}>[ Goals ]</Button>
+        {plan ? <Button key="splan" onPress={() => press($, PLAN_ACTION, names)}>[ Plan ]</Button> : null}
+        <Button key="sclose" onPress={() => { agentsOpen = false; return $.ui.close({ id: 'hud-status' }) }}>[ Close ]</Button>
+      </Box>
+    </Box>
+  )
+}
+
 // /hud args -> stored mode or glyph set; anything else answers usage and changes nothing.
 export async function hudCommand($: any, args: string): Promise<{ text: string }> {
   const [a, b] = String(args || '').trim().toLowerCase().split(/\s+/)
@@ -982,6 +1065,7 @@ export async function hudCommand($: any, args: string): Promise<{ text: string }
   if (a === 'bypass' && b === 'off') return { text: await setBypass($, false) }
   if (a === 'bypass' && b === 'on') return { text: 'ping-hud: bypass turns on from the Bypass button only.' }
   if (a === 'bypass' && !b) return { text: `ping-hud: bypass is ${(await mine($, 'hudBypass')) ? 'ON' : 'off'} for this session` }
+  if (a === 'status' && !b) return openStatus($)
   if (a === 'goals' && !b) return openGoals($)
   if (a === 'agents' && !b) return openAgents($)
   if (a === 'explain' && !b) return openExplain($)
@@ -1060,12 +1144,6 @@ export async function openExplain($: any): Promise<{ text: string }> {
     if (placed?.isPlaced === false) return { text: `ping-hud: Explanation pane opened but not shown${placed.reason ? `: ${placed.reason}` : ''}` }
     return { text: 'ping-hud: Explanation pane opened' }
   } catch { return { text: 'ping-hud: could not open the Explanation pane' } }
-}
-
-// HTSW row: Pane opens the pane; a level opens it and explains the last reply at once (Motion: runExplain hands it to queueMotion).
-export async function pressHtsw($: any, a: Action) {
-  await openExplain($)
-  if (a.mode && a.mode !== 'pane') await runExplain($, a.mode, '')
 }
 
 // A Motion press puts a plain request in the prompt box ('ping-hud Motion: make a 30-second film explaining ...')

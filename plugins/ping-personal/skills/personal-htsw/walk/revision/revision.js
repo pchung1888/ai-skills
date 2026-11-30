@@ -78,21 +78,32 @@
   function slugify(text) {
     return text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, MAX_SLUG).replace(/^-+|-+$/g, "");
   }
+  // Slug of a section element (section or details.lvl with an id, [data-sec], .sec), or "" when el is not one.
+  function secSlug(a) {
+    var tag = tagOf(a);
+    var isSec = (tag === "section" && a.getAttribute("id")) || (tag === "details" && anyClass(a, ["lvl"]) && a.getAttribute("id")) ||
+      a.hasAttribute("data-sec") || anyClass(a, ["sec"]);
+    return isSec ? slugify(a.getAttribute("id") || a.getAttribute("data-sec") || "") : "";
+  }
   function sectionOf(el) {
-    for (var a = el.parentElement; a; a = a.parentElement) {
-      var tag = tagOf(a);
-      var isSec = (tag === "section" && a.getAttribute("id")) || (tag === "details" && anyClass(a, ["lvl"]) && a.getAttribute("id")) ||
-        a.hasAttribute("data-sec") || anyClass(a, ["sec"]);
-      if (isSec) { var s = slugify(a.getAttribute("id") || a.getAttribute("data-sec") || ""); if (s) return s; }
+    for (var a = el.parentElement; a; a = a.parentElement) { var s = secSlug(a); if (s) return s; }
+    return null;
+  }
+  // Nearest enclosing section element of el, with its section pin id ("<slug>-sec-1", same rule as revision.py plan_ids).
+  function sectionElOf(el) {
+    for (var a = el && el.parentElement; a && a !== doc.body; a = a.parentElement) {
+      var s = secSlug(a);
+      if (s) { if (!a.hasAttribute("data-rev-id")) a.setAttribute("data-rev-id", s + "-sec-1"); return a; }
     }
     return null;
   }
 
   // Stamps data-rev-id on every meaningful element that has none, with the same rules as revision.py plan_ids.
-  function stampIds() {
+  function stampIds(r) {
+    var d = r ? r.ownerDocument : doc, top = r || root;
     var highest = {}, headingCounts = {}, currentHeading = null, stamped = 0;
     var ID_RE = /^(.+)-([a-z]+)-(\d+)$/;
-    [].forEach.call(doc.querySelectorAll("[data-rev-id]"), function (e) {
+    [].forEach.call(d.querySelectorAll("[data-rev-id]"), function (e) {
       var m = ID_RE.exec(e.getAttribute("data-rev-id"));
       if (m) { var key = m[1] + "\n" + m[2]; highest[key] = Math.max(highest[key] || 0, parseInt(m[3], 10)); }
     });
@@ -105,6 +116,8 @@
           currentHeading = headingCounts[base] === 1 ? base : base + "-" + headingCounts[base];
         }
       }
+      var sec = secSlug(el);
+      if (sec && !el.hasAttribute("data-rev-id") && !d.querySelector('[data-rev-id="' + sec + '-sec-1"]')) { el.setAttribute("data-rev-id", sec + "-sec-1"); stamped++; }
       var kind = kindOf(el);
       var closed = has(CLOSED_TAGS, tag) || tag.indexOf("-") >= 0 || has(CLOSED_KINDS, kind) || isUiOrHidden(el);
       if ((kind === "img" || kind === "dia")) {
@@ -119,7 +132,7 @@
       if (closed) return;
       for (var c = el.firstElementChild; c; c = c.nextElementSibling) walk(c);
     }
-    walk(root);
+    walk(top);
     return stamped;
   }
 
@@ -130,49 +143,92 @@
     on: function (name, fn) { doc.addEventListener("rev:" + name, fn); },
     state: null, ui: {}
   };
+  if (root.hasAttribute("data-rev-kit")) return;
 
   /* ---------- storage: rev:1:<docId>, 300 ms write, memory fallback ---------- */
   var docId = root.getAttribute("data-rev-doc") || ("page-" + (location.pathname.split("/").pop() || "index"));
-  var storeKey = STORE_PREFIX + docId, memoryOnly = false, writeTimer = 0;
+  var storeKey = STORE_PREFIX + docId, memoryOnly = false, writeTimer = 0, warned = false, started = false;
   var defaultMode = root.getAttribute("data-rev-default") === "on" ? "on" : "off";
+  // Round of this page and the family shared by every round of one document (both stamped by revision.py on a rebuild).
+  var pageRound = parseInt(root.getAttribute("data-rev-round"), 10) || 1, family = root.getAttribute("data-rev-family") || docId;
+  var HIST_WORD = { done: "fixed", kept: "kept", orphaned: "not found" };
+  var archiveItems = Array.isArray(pageBlock()["rev:archive"]) ? pageBlock()["rev:archive"] : [];   // closed pins ride through every save, never drawn
+  // Note colors: eight fixed keys. pin.color holds a key; an old free hex maps to the nearest key by squared RGB distance.
+  var PALETTE = { yellow: "#F2C94C", pink: "#E255A1", blue: "#4F8EE8", green: "#4CAF6A", orange: "#F2994A", purple: "#9B6FD6", teal: "#2FB5A8", gray: "#8A8A8A" };
+  var PALETTE_KEYS = ["yellow", "pink", "blue", "green", "orange", "purple", "teal", "gray"];
+  function normColor(c) {
+    if (!c) return "";
+    if (PALETTE[c]) return c;
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c); if (!m) return "";
+    var rgb = [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)], best = "", bd = 1e9;
+    PALETTE_KEYS.forEach(function (k) {
+      var h = PALETTE[k], d = 0; for (var i = 0; i < 3; i++) { var x = rgb[i] - parseInt(h.substr(1 + 2 * i, 2), 16); d += x * x; }
+      if (d < bd) { bd = d; best = k; }
+    });
+    return best;
+  }
 
   function loadState() {
     var s = null;
     try { s = JSON.parse(localStorage.getItem(storeKey) || "null"); } catch (e) { memoryOnly = true; }
-    if (!s || typeof s !== "object" || s.v !== 1) s = { v: 1, mode: defaultMode, armed: false, panel: false, pins: [] };
+    if (!s || typeof s !== "object" || s.v !== 1) s = { v: 1, mode: defaultMode, panel: false, pins: [] };
     if (s.mode !== "on" && s.mode !== "off") s.mode = defaultMode;
+    s.panel = false;   // the pin list always starts closed after a reload
     if (!Array.isArray(s.pins)) s.pins = [];
     // merge pins from a saved copy's embedded annotations by id; the newer "modified" wins
     if (!Array.isArray(s.deleted)) s.deleted = [];
-    if (!s.keep || typeof s.keep !== "object") s.keep = {};
     embeddedPins().forEach(function (e) {
       if (s.deleted.indexOf(e.id) >= 0) return;   // the user deleted this embedded pin earlier
-      var wasKept = e.keepOpen; delete e.keepOpen;
-      for (var i = 0; i < s.pins.length; i++) if (s.pins[i].id === e.id) { if ((e.modified || "") > (s.pins[i].modified || "")) { s.pins[i] = e; if (wasKept) s.keep[e.id] = true; else delete s.keep[e.id]; } return; }
+      for (var i = 0; i < s.pins.length; i++) if (s.pins[i].id === e.id) { if ((e.modified || "") > (s.pins[i].modified || "")) { if (typeof e.n !== "number") e.n = s.pins[i].n; s.pins[i] = e; } return; }
       s.pins.push(e);
-      if (wasKept) s.keep[e.id] = true;   // a saved copy remembers which post-its were Keep open
     });
-    // saved post-its load folded to their pins unless the user marked them Keep open
+    s.pins.forEach(function (p) { p.color = normColor(p.color); });
+    // saved post-its load folded to their pins unless this tab had them open (the old rev:keep flag is read and ignored)
+    var sess = []; try { sess = JSON.parse(sessionStorage.getItem(storeKey + ":open") || "[]"); } catch (e) { sess = []; }
     s.pins = s.pins.filter(function (p) { return p.state !== "editing" || (p.text || "").trim(); });   // an untouched draft is not kept
-    s.pins.forEach(function (p) { if ((p.state === "open" || p.state === "editing") && !s.keep[p.id]) p.state = "hidden"; });
+    s.pins.forEach(function (p) { if ((p.state === "open" || p.state === "editing") && sess.indexOf(p.id) < 0) p.state = "hidden"; });
+    // a pin keeps the number it got first; pins from older pages get numbers in created order, and a number is never reused
+    var top = typeof s.nextN === "number" ? s.nextN - 1 : 0, fromPage = pageBlock()["rev:nextN"];
+    if (typeof fromPage === "number" && fromPage - 1 > top) top = fromPage - 1;   // a pin number retired in an earlier round is never reused
+    s.pins.forEach(function (p) { if (typeof p.n === "number" && p.n > top) top = p.n; });
+    s.pins.map(function (p, i) { return { p: p, i: i }; }).filter(function (x) { return typeof x.p.n !== "number"; })
+      .sort(function (a, b) { return (a.p.created || "") < (b.p.created || "") ? -1 : (a.p.created || "") > (b.p.created || "") ? 1 : a.i - b.i; })
+      .forEach(function (x) { x.p.n = ++top; });
+    s.nextN = top + 1;
     return s;
   }
+  function pageBlock() {
+    var tag = doc.getElementById("rev-annotations");
+    try { return JSON.parse(tag ? tag.textContent : "null") || {}; } catch (e) { return {}; }
+  }
+  function cleanHistory(h) {
+    return (Array.isArray(h) ? h : []).filter(function (x) { return x && typeof x.round === "number"; })
+      .map(function (x) { return { round: x.round, verdict: String(x.verdict || ""), reason: String(x.reason || ""), was: String(x.was || "") }; }).slice(-10);
+  }
   function embeddedPins() {
-    var tag = doc.getElementById("rev-annotations"), page;
-    try { page = JSON.parse(tag ? tag.textContent : "null"); } catch (e) { return []; }
+    var page = pageBlock();
     return (page && Array.isArray(page.items) ? page.items : []).map(function (a) {
       var sel = {}; ((a.target || {}).selector || []).forEach(function (x) { sel[x.type] = x; });
       var m = /data-rev-id="([^"]+)"/.exec((sel.CssSelector || {}).value || ""), q = sel.TextQuoteSelector || {};
       return { id: a.id, target: m ? m[1] : "", kind: a["rev:kind"] || "", section: a["rev:section"] || "", intent: a["rev:intent"] || "",
-        text: (a.body || {}).value || "", keepOpen: a["rev:keep"] === true, state: a["rev:state"] || "hidden", status: a["rev:status"] || "new", created: a.created, modified: a.modified,
+        text: (a.body || {}).value || "", title: (a.body || {}).title || "", color: a["rev:color"] || "", state: a["rev:state"] || "hidden", status: a["rev:status"] || "new", n: typeof a["rev:n"] === "number" ? a["rev:n"] : undefined, size: typeof a["rev:size"] === "number" ? a["rev:size"] : 0, born: typeof a["rev:born"] === "number" ? a["rev:born"] : 1, history: cleanHistory(a["rev:history"]), created: a.created, modified: a.modified,
         quote: { exact: q.exact || "", prefix: q.prefix || "", suffix: q.suffix || "" } };
     }).filter(function (p) { return p.id && p.target; });
   }
+  // Ids of pins saved in this tab; sessionStorage is per tab, so a new tab or a fresh context folds them again.
+  function sessionOpen(id, on) {
+    try {
+      var k = storeKey + ":open", a = JSON.parse(sessionStorage.getItem(k) || "[]"), i = a.indexOf(id);
+      if (on && i < 0) a.push(id); else if (!on && i >= 0) a.splice(i, 1); else return;
+      sessionStorage.setItem(k, JSON.stringify(a));
+    } catch (e) { /* sessionStorage unavailable: the note folds on reload */ }
+  }
   function writeNow() {
     writeTimer = 0;
-    if (memoryOnly) return;
-    try { rev.state.keep = keep; localStorage.setItem(storeKey, JSON.stringify(rev.state)); }
-    catch (e) { memoryOnly = true; rev.toast("Pins are not saved in this browser - use Save revisions"); }
+    try { if (!memoryOnly) { localStorage.setItem(storeKey, JSON.stringify(rev.state)); return; } }
+    catch (e) { memoryOnly = true; }
+    // Storage is blocked: say so once, when the reader first changes a pin, not while the page loads.
+    if (started && !warned) { warned = true; rev.toast("Pins are not saved in this browser - use Save revisions"); }
   }
   rev.save = function () { if (writeTimer) clearTimeout(writeTimer); writeTimer = setTimeout(writeNow, WRITE_DELAY_MS); rev.emit("changed", {}); };
   rev.flush = function () { if (writeTimer) { clearTimeout(writeTimer); writeNow(); } };
@@ -182,7 +238,8 @@
 
   /* ---------- toast ---------- */
   var toastTimer = 0;
-  rev.toast = function (text, actionLabel, onAction, ms) {
+  // closable adds an X button (aria-label "Dismiss") so the reader can remove the message before ms runs out.
+  rev.toast = function (text, actionLabel, onAction, ms, closable) {
     var t = rev.ui.toast;
     if (!t) return;
     t.textContent = "";
@@ -191,6 +248,11 @@
       var b = doc.createElement("button"); b.type = "button"; b.textContent = actionLabel;
       b.addEventListener("click", function () { t.removeAttribute("data-on"); if (onAction) onAction(); });
       t.appendChild(b);
+    }
+    if (closable) {
+      var x = doc.createElement("button"); x.type = "button"; x.className = "rev-toast-x"; x.textContent = "\u00d7"; x.setAttribute("aria-label", "Dismiss");
+      x.addEventListener("click", function () { clearTimeout(toastTimer); t.removeAttribute("data-on"); });
+      t.appendChild(x);
     }
     t.setAttribute("data-on", "");
     clearTimeout(toastTimer);
@@ -234,7 +296,6 @@
     daynight: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
     toggle: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
     pinsource: '<path d="M12 21s-6-5.6-6-10a6 6 0 0 1 12 0c0 4.4-6 10-6 10z"/><circle cx="12" cy="11" r="2"/>',
-    click: '<path d="M5 3l6 16 2.5-6.5L20 10z"/>',
     list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
     hideall: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     save: '<path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>',
@@ -242,7 +303,7 @@
   };
   var BUTTONS = [
     ["daynight", "Day or Night", false], ["toggle", "Revision mode (R)", false],
-    ["pinsource", "Drag a pin onto the page", true], ["click", "Click to pin (C)", true],
+    ["pinsource", "Drag a pin onto the page", true],
     ["list", "Pin list (L)", true], ["hideall", "Hide all post-its", true], ["save", "Save revisions", true]
   ];
   function makeButton(act, label, onlyOn) {
@@ -292,6 +353,7 @@
 
   /* Moves the toolbar when a fixed or sticky page element sits under it (design D4). */
   function probeCollision() {
+    if (tbPos) return;   // a toolbar the reader moved stays put
     var tb = rev.ui.toolbar, spots = ["", "66%", "bottom"], hit;
     function collides() {
       var r = tb.getBoundingClientRect();
@@ -318,9 +380,11 @@
      Sticky elements are ignored: they scroll away with the page. Runs at mount, on resize, on html class changes and when a transition ends; never per scroll frame. */
   var clearQueued = false;
   function clearFixedLeft() {
+    if (tbPos) { placeToolbar(); return; }   // the reader moved the toolbar: keep it where they put it
     var tb = rev.ui.toolbar; tb.style.left = "";
     var r = tb.getBoundingClientRect(), right = 0;
-    [r.top + 4, r.top + r.height / 2, r.bottom - 4].forEach(function (y) {
+    for (var k = 0, ys = []; k <= 12; k++) ys.push(r.top + 4 + (r.height - 8) * k / 12);
+    ys.forEach(function (y) {
       doc.elementsFromPoint(r.left + 4, y).forEach(function (el) {
         if (el === root || el === doc.body || el.closest("[data-rev-ui]")) return;
         for (var a = el; a && a !== doc.body; a = a.parentElement) {
@@ -330,6 +394,95 @@
       });
     });
     if (right) tb.style.left = (right + 8) + "px";
+    /* Page text must clear the moved toolbar too: widen the body gutter to the toolbar's right edge. */
+    doc.documentElement.style.setProperty("--rev-gutter", right ? (right + 8 + 52) + "px" : "");
+  }
+  /* Post-it move: the grip moves one post-it. The offset from its automatic spot is kept per page in this browser, never in the saved file. */
+  var notePos = {}, NP_KEY = "rev-note-pos:" + docId;
+  try { notePos = JSON.parse(localStorage.getItem(NP_KEY) || "{}") || {}; } catch (e) { notePos = {}; }
+  function saveNotePos() { try { localStorage.setItem(NP_KEY, JSON.stringify(notePos)); } catch (er) {} }
+  // Gap from the pin centre to the nearest point of the box (layer coordinates).
+  function pinGap(pin, left, top, w, h) {
+    var pb = pinEls[pin.id], cx = (parseFloat(pb.style.left) || 0) + 11, cy = (parseFloat(pb.style.top) || 0) + 11;
+    var qx = Math.min(Math.max(cx, left), left + w), qy = Math.min(Math.max(cy, top), top + h);
+    return { cx: cx, cy: cy, qx: qx, qy: qy, d: Math.hypot(qx - cx, qy - cy) };
+  }
+  // Keeps the box on the page, then no farther from its pin than max(240 px, its gap at the automatic spot).
+  function clampToPin(pin, note, left, top) {
+    var o = origin(), w = note.offsetWidth, h = note.offsetHeight, home = note._home || { left: left, top: top };
+    left = Math.max(EDGE - o.x, Math.min(left, doc.documentElement.clientWidth - EDGE - o.x - w)); top = Math.max(EDGE - o.y, top);
+    if (!pinEls[pin.id]) return { left: left, top: top };
+    var limit = Math.max(240, pinGap(pin, home.left, home.top, w, h).d), g = pinGap(pin, left, top, w, h);
+    if (g.d > limit) { var k = 1 - limit / g.d; left += (g.cx - g.qx) * k; top += (g.cy - g.qy) * k; }
+    return { left: left, top: top };
+  }
+  function setNoteAt(pin, note, left, top) {
+    var c = clampToPin(pin, note, left, top), home = note._home || c;
+    note.style.left = c.left + "px"; note.style.top = c.top + "px"; note.setAttribute("data-moved", "");
+    notePos[pin.id] = { dx: c.left - home.left, dy: c.top - home.top };
+    leaderLine(pin, note);
+  }
+  /* Leader line: one SVG in the layer; one line per moved, visible post-it, from the pin centre to the nearest point of its box. */
+  var leaders = null;
+  function leaderLine(pin, note) {
+    var pb = pinEls[pin.id];
+    if (!leaders || !pb || pb.style.display === "none" || !note.hasAttribute("data-moved")) return;
+    var ln = leaders.querySelector('line[data-rev-leader="' + pin.id + '"]');
+    if (!ln) { ln = doc.createElementNS("http://www.w3.org/2000/svg", "line"); ln.setAttribute("data-rev-leader", pin.id); leaders.appendChild(ln); }
+    var g = pinGap(pin, parseFloat(note.style.left) || 0, parseFloat(note.style.top) || 0, note.offsetWidth, note.offsetHeight);
+    ln.setAttribute("x1", g.cx); ln.setAttribute("y1", g.cy); ln.setAttribute("x2", g.qx); ln.setAttribute("y2", g.qy);
+  }
+  function resetNotePos(pin) { delete notePos[pin.id]; saveNotePos(); sync(); }
+  function installNoteMove(pin, note, grip) {
+    grip.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault(); grip.setPointerCapture(e.pointerId);
+      var x0 = e.clientX, y0 = e.clientY, l0 = parseFloat(note.style.left) || 0, t0 = parseFloat(note.style.top) || 0;
+      var mv = function (m) { setNoteAt(pin, note, l0 + m.clientX - x0, t0 + m.clientY - y0); };
+      var up = function () {
+        grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up);
+        if (notePos[pin.id]) saveNotePos();
+      };
+      grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+    });
+    grip.addEventListener("dblclick", function () { resetNotePos(pin); });
+    grip.addEventListener("keydown", function (e) {
+      var s = e.shiftKey ? 48 : 16, d = { ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] }[e.key];
+      if (!d && e.key !== "Home") return;
+      e.preventDefault(); e.stopPropagation();
+      if (!d) { resetNotePos(pin); return; }
+      setNoteAt(pin, note, (parseFloat(note.style.left) || 0) + d[0], (parseFloat(note.style.top) || 0) + d[1]); saveNotePos();
+    });
+  }
+  /* Toolbar drag: the grip moves the toolbar; its spot is kept per page in this browser; a double-click on the grip puts it back. */
+  var tbPos = null, TB_KEY = "rev-toolbar-pos:" + docId;
+  try { tbPos = JSON.parse(localStorage.getItem(TB_KEY) || "null"); } catch (e) { tbPos = null; }
+  function placeToolbar() {
+    var tb = rev.ui.toolbar, w = tb.offsetWidth, h = tb.offsetHeight;
+    var x = Math.max(0, Math.min(tbPos.x, doc.documentElement.clientWidth - w)), y = Math.max(0, Math.min(tbPos.y, doc.documentElement.clientHeight - h));
+    tb.style.left = x + "px"; tb.style.top = y + "px"; tb.style.bottom = "auto"; tb.style.transform = "none";
+  }
+  function installToolbarDrag() {
+    var tb = rev.ui.toolbar, grip = el_("div", "rev-toolbar-grip");
+    grip.title = "Drag to move the toolbar; double-click to put it back"; grip.setAttribute("aria-hidden", "true");
+    tb.insertBefore(grip, tb.firstChild);
+    grip.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      e.preventDefault(); grip.setPointerCapture(e.pointerId);
+      var r = tb.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+      var mv = function (m) { tbPos = { x: Math.round(m.clientX - dx), y: Math.round(m.clientY - dy) }; placeToolbar(); };
+      var up = function () {
+        grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up);
+        if (tbPos) try { localStorage.setItem(TB_KEY, JSON.stringify(tbPos)); } catch (er) {}
+      };
+      grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+    });
+    grip.addEventListener("dblclick", function () {
+      tbPos = null; try { localStorage.removeItem(TB_KEY); } catch (er) {}
+      ["left", "top", "bottom", "transform"].forEach(function (k) { tb.style[k] = ""; });
+      probeCollision(); clearFixedLeft();
+    });
+    if (tbPos) placeToolbar();
   }
   // After an html class change a side menu may slide in; re-measure every frame for 400 ms, then stop.
   function trackMenu() {
@@ -352,10 +505,10 @@
     rev.setMode(rev.state.mode === "on" ? "off" : "on");
   });
 
-  /* ---------- placement: right-click, armed click-to-pin, drag from the toolbar, keyboard (design ## Placement) ---------- */
+  /* ---------- placement: right-click, drag from the toolbar, keyboard (design ## Placement) ---------- */
   var LABEL = { h: "Heading", p: "Paragraph", li: "List item", def: "Term", btn: "Button", img: "Image", fig: "Figure",
-    tbl: "Table", row: "Table row", code: "Code block", dia: "Diagram", box: "Callout" };
-  var hiEl = null, hiTarget = null, hoverTimer = 0, lastNode = null, dragging = null, armChip = null, t0 = 0;
+    tbl: "Table", row: "Table row", code: "Code block", dia: "Diagram", box: "Callout", sec: "Section" };
+  var hiEl = null, hiTarget = null, hoverTimer = 0, lastNode = null, dragging = null, t0 = 0;
 
   function sizeOk(el) { var r = el.getBoundingClientRect(); return r.width >= 8 && r.height >= 8; }
   // Nearest meaningful ancestor of a node (inclusive), or null. A custom element is pinned as a whole.
@@ -380,6 +533,30 @@
     var path = e.composedPath ? e.composedPath() : [];
     for (var i = 0; i < path.length; i++) if (path[i].nodeType === 1 && path[i].getRootNode() === doc) return resolveFrom(path[i]);
     return resolveFrom(e.target);
+  }
+  // True when a reader cannot see el: it or an ancestor is transparent, hidden or ignores the pointer.
+  function invisible(el) {
+    for (var a = el; a && a.nodeType === 1; a = a.parentElement) {
+      var cs = getComputedStyle(a);
+      if (cs.opacity === "0" || cs.visibility === "hidden" || cs.pointerEvents === "none") return true;
+    }
+    return false;
+  }
+  // A bare container the reader sees through: transparent background, no image, no text of its own.
+  function seeThrough(el) {
+    var cs = getComputedStyle(el);
+    if (cs.backgroundImage !== "none" || !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(cs.backgroundColor)) return false;
+    for (var n = el.firstChild; n; n = n.nextSibling) if (n.nodeType === 3 && n.nodeValue.trim()) return false;
+    return true;
+  }
+  // resolveEvent, but looks through the toolbar and through invisible overlays (a sticky menu at opacity 0) to the page object underneath.
+  function resolveThrough(e) {
+    var el = resolveEvent(e), t = e.target;
+    if (!el && t && t.closest && (t.closest("#rev-toolbar") || invisible(t) || seeThrough(t))) {
+      var under = doc.elementsFromPoint(e.clientX, e.clientY);
+      for (var u = 0; u < under.length && !el; u++) if (!under[u].closest("[data-rev-ui]") && !invisible(under[u])) el = resolveFrom(under[u]);
+    }
+    return el;
   }
   function widen(el) { return el && resolveFrom(el.parentElement); }
 
@@ -409,8 +586,8 @@
   }
 
   /* ---------- pins and post-its (design ## Post-it and pin UI) ---------- */
-  var INTENTS = ["Wording", "Look", "Order", "Other"], NOTE_W = 264, EDGE = 12, MAX_DRAWN = 3;
-  var fresh = {}, placing = {}, notes = {}, pinEls = {}, openSeq = 0, syncTimer = 0, keep = {}, focusNext = {};
+  var INTENTS = ["Wording", "Look", "Order", "Other"], NOTE_W = 264, NOTE_MAX = 560, EDGE = 12, MAX_DRAWN = 3;
+  var fresh = {}, placing = {}, notes = {}, pinEls = {}, openSeq = 0, syncTimer = 0, focusNext = {};
 
   function targetOf(pin) { return pin.target ? doc.querySelector('[data-rev-id="' + String(pin.target).replace(/["\\]/g, "") + '"]') : null; }
   // A target inside a closed details (outside its summary) is not drawn.
@@ -424,20 +601,48 @@
   function el_(tag, cls, text) { var e = doc.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function btn_(label, text, cls) { var b = el_("button", cls || "rev-note-btn", text); b.type = "button"; if (label) b.setAttribute("aria-label", label); return b; }
 
-  function removePin(pin) {
+  function removePinQuiet(pin) {
     var i = rev.state.pins.indexOf(pin);
     if (i >= 0) rev.state.pins.splice(i, 1);
     delete fresh[pin.id];
     if (embeddedPins().some(function (e) { return e.id === pin.id; }) && rev.state.deleted.indexOf(pin.id) < 0) rev.state.deleted.push(pin.id);
-    rev.save(); sync();
   }
-  // Folds every other saved post-it to its pin, except the ones the user marked Keep open.
-  function foldOthers(pin) {
-    rev.state.pins.forEach(function (o) { if (o !== pin && o.state === "open" && !keep[o.id]) o.state = "hidden"; });
+  function removePin(pin) { removePinQuiet(pin); rev.save(); sync(); }
+  // Fixed pins, including Fixed pins whose target is no longer on the page.
+  function completedPins() { return rev.state.pins.filter(function (p) { return statusKey(p) === "done"; }); }
+  var delAllBtn = null, delAllHost = null, delAllTimer = 0;
+  function refreshDelAll() {
+    if (!delAllBtn) return;
+    var n = completedPins().length;
+    if (n && !delAllBtn.parentNode) delAllHost.appendChild(delAllBtn);
+    else if (!n && delAllBtn.parentNode) delAllBtn.remove();
+    if (!n) { clearTimeout(delAllTimer); delAllTimer = 0; }
+    if (!delAllTimer) delAllBtn.textContent = "Delete all completed";
+  }
+  function deleteAllCompleted() {
+    var list = completedPins();
+    if (!list.length) return;
+    if (!delAllTimer) {
+      delAllBtn.textContent = "Delete " + list.length + " completed? Click again";
+      delAllTimer = setTimeout(function () { delAllTimer = 0; refreshDelAll(); }, 4000);
+      return;
+    }
+    clearTimeout(delAllTimer); delAllTimer = 0;
+    var undo = list.map(function (p) { return { pin: p, index: rev.state.pins.indexOf(p) }; });
+    undo.forEach(function (u) { removePinQuiet(u.pin); });
+    rev.save(); sync();
+    rev.toast(undo.length + (undo.length === 1 ? " pin deleted" : " pins deleted"), "Undo", function () {
+      if (!undo) return;
+      undo.sort(function (x, y) { return x.index - y.index; }).forEach(function (u) {
+        var di = rev.state.deleted.indexOf(u.pin.id); if (di >= 0) rev.state.deleted.splice(di, 1);
+        u.pin.state = "hidden"; rev.state.pins.splice(Math.min(u.index, rev.state.pins.length), 0, u.pin);
+      });
+      undo = null; rev.save(); sync();
+    }, 6000);
   }
   function setState(pin, st) {
-    if (st === "open" || st === "editing") foldOthers(pin);
     if (st === "editing") for (var k in notes) { var o = pinById(k); if (o && o !== pin && o.state === "editing") cancelEdit(o); }
+    sessionOpen(pin.id, st !== "hidden");   // a reload in this tab brings back the notes it had open
     pin.state = st; touch(pin); rev.save(); sync();
   }
   function cancelEdit(pin) {
@@ -457,14 +662,17 @@
     if (!text.trim()) { if (fresh[pin.id]) removePin(pin); else cancelEdit(pin); return; }
     var chip = note.querySelector('.rev-chip[aria-pressed="true"]');
     pin.text = text.trim(); pin.intent = chip ? chip.textContent : "";
+    pin.title = note.querySelector("input.rev-note-title").value.trim();
+    if (note._pickColor) pin.color = note._pickColor;
     delete fresh[pin.id];
     note.setAttribute("data-saved", "");
     if (note.contains(doc.activeElement)) focusNext[pin.id] = true;   // keyboard save: keep focus in the note so Esc closes it
+    sessionOpen(pin.id, true);   // a reload in this tab still shows the saved note
     setState(pin, "open");
   }
   function hideNote(pin) {
     var n = notes[pin.id];
-    delete keep[pin.id];
+    sessionOpen(pin.id, false);
     var pb = pinEls[pin.id];
     if (n && pb) { var nr = n.getBoundingClientRect(), pr = pb.getBoundingClientRect(); n.style.transformOrigin = (pr.left + 11 - nr.left) + "px " + (pr.top + 11 - nr.top) + "px"; }   // the note shrinks toward its pin
     if (n) n.setAttribute("data-hiding", "");
@@ -484,6 +692,7 @@
     setTimeout(function () {
       var undoCopy = { pin: pin, index: idx };   // one copy per delete, so two quick deletes undo separately
       removePin(pin);
+      if (notePos[pin.id]) { delete notePos[pin.id]; saveNotePos(); }
       rev.toast("Pin deleted", "Undo", function () {
         if (!undoCopy) return;
         var di = rev.state.deleted.indexOf(pin.id); if (di >= 0) rev.state.deleted.splice(di, 1);
@@ -492,24 +701,48 @@
       }, 6000);
     }, 200);
   }
+  // Moves the pin onto the whole section (step) around its target.
   function widenPin(pin) {
-    var el = targetOf(pin), w = el && widen(el);
-    if (!w) { rev.toast("Nothing wider to pin"); return; }
-    stampIds();
-    pin.target = w.getAttribute("data-rev-id"); pin.kind = kindOf(w); pin.section = sectionOf(w) || "";
+    var el = targetOf(pin), w = el && sectionElOf(el);
+    if (!w) { rev.toast("This part of the page is not inside a section"); return; }
+    pin.target = w.getAttribute("data-rev-id"); pin.kind = "sec"; pin.section = secSlug(w);
     pin.quote = { exact: (w.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200), prefix: "", suffix: "" };
     touch(pin); rev.save(); sync();
   }
 
+  // What the agent did with this pin in earlier rounds: newest first, at most two lines, plain text only.
+  function historyLines(pin) {
+    var h = (pin.history || []).slice(-2).reverse();
+    if (!h.length) return null;
+    var box = el_("div", "rev-history");
+    h.forEach(function (x) { box.appendChild(el_("div", "rev-history-line", "Round " + x.round + ": " + (HIST_WORD[x.verdict] || x.verdict) + (x.reason ? " - " + x.reason : ""))); });
+    return box;
+  }
   function renderNote(pin, note) {
     var editing = pin.state === "editing", pb = pinEls[pin.id];
     note.textContent = "";
+    var mvg = el_("div", "rev-note-move");
+    mvg.title = "Drag to move the note; double-click to put it back"; mvg.tabIndex = 0; mvg.setAttribute("role", "button");
+    mvg.setAttribute("aria-label", "Move note #" + pin.n + ". Arrow keys move it, Home puts it back");
+    installNoteMove(pin, note, mvg); note.appendChild(mvg);
     var head = el_("div", "rev-note-head");
-    head.appendChild(el_("span", "", "#" + (pb ? pb.firstChild.firstChild.textContent : "")));
+    head.appendChild(el_("span", "", "#" + pin.n));
     head.appendChild(el_("span", "rev-note-kind", (LABEL[pin.kind] || "Item") + (!editing && pin.intent ? " - " + pin.intent : "")));
-    var wb = btn_("Widen to the parent block", "Widen"); wb.addEventListener("click", function () { widenPin(pin); });
-    head.appendChild(wb);
+    if (!editing) {
+      head.appendChild(statusControl(pin));
+      var hd = btn_("Hide note #" + pin.n, "Hide"); hd.addEventListener("click", function () { hideNote(pin); });
+      head.appendChild(hd);
+    }
     note.appendChild(head);
+    var grip = el_("div", "rev-note-grip"); grip.setAttribute("aria-hidden", "true");
+    grip.addEventListener("pointerdown", function (e) {
+      e.preventDefault(); grip.setPointerCapture(e.pointerId);
+      var x0 = e.clientX, w0 = note.offsetWidth;
+      var mv = function (m) { pin.size = Math.max(NOTE_W, Math.min(NOTE_MAX, Math.round(w0 + m.clientX - x0))); note.style.width = pin.size + "px"; note.setAttribute("data-sized", ""); };
+      var up = function () { grip.removeEventListener("pointermove", mv); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up); if (pin.size === NOTE_W) pin.size = 0; rev.save(); sync(); };
+      grip.addEventListener("pointermove", mv); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+    });
+    note.appendChild(grip);
     var foot = el_("div", "rev-note-foot");
     if (editing) {
       var chips = el_("div", "rev-chips");
@@ -523,6 +756,12 @@
         chips.appendChild(c);
       });
       note.appendChild(chips);
+      var wb = btn_("Move this pin onto the whole section", "Pin whole section"); wb.addEventListener("click", function () { widenPin(pin); });
+      var bg = btn_("Toggle a bigger note", "Bigger note"); bg.addEventListener("click", function () { pin.size = pin.size === NOTE_W * 2 ? 0 : NOTE_W * 2; rev.save(); sync(); });
+      var tools = el_("div", "rev-note-tools"); tools.append(bg, wb); note.appendChild(tools);
+      var ti = el_("input", "rev-note-title"); ti.type = "text"; ti.value = pin.title || ""; ti.placeholder = "Title (optional)"; ti.setAttribute("aria-label", "Pin title");
+      note._pickColor = ""; note.appendChild(ti);
+      note.appendChild(swatchRow(colorKey(pin), function (k) { note._pickColor = k; note.setAttribute("data-rev-color", k); }));
       var ta = el_("textarea"); ta.value = pin.text || ""; ta.setAttribute("aria-label", "Revision note"); ta.placeholder = "What should change here?";
       var grow = function () { ta.style.height = "auto"; ta.style.height = Math.min(320, Math.max(72, ta.scrollHeight)) + "px"; };
       ta.addEventListener("input", grow);
@@ -537,12 +776,11 @@
       ta.addEventListener("focus", function () { var d = placing[pin.id]; if (d && d.t1 == null) { d.t1 = performance.now(); delete placing[pin.id]; } });
       note._focus = function () { ta.focus({ preventScroll: true }); grow(); };
     } else {
+      if (pin.title) note.appendChild(el_("b", "rev-note-title-text", pin.title));
       note.appendChild(el_("p", "rev-note-text", pin.text || ""));
+      var hl = historyLines(pin); if (hl) note.appendChild(hl);
       var ed = btn_("", "Edit"); ed.title = "E"; ed.addEventListener("click", function () { setState(pin, "editing"); });
-      var hd = btn_("", "Hide"); hd.addEventListener("click", function () { hideNote(pin); });
-      var kp = btn_("Keep this post-it open while others open", "Keep open"); kp.setAttribute("aria-pressed", keep[pin.id] ? "true" : "false");
-      kp.addEventListener("click", function () { if (keep[pin.id]) delete keep[pin.id]; else keep[pin.id] = true; rev.save(); kp.setAttribute("aria-pressed", keep[pin.id] ? "true" : "false"); });
-      foot.appendChild(ed); foot.appendChild(kp); foot.appendChild(hd);
+      foot.appendChild(ed);
       note._focus = focusNext[pin.id] ? function () { delete focusNext[pin.id]; ed.focus({ preventScroll: true }); } : null;
     }
     var del = btn_("", "Delete");
@@ -597,6 +835,7 @@
   function layoutNote(pin, note, r) {
     var vw = doc.documentElement.clientWidth - (rev.state.panel ? PANEL_W : 0), left, top = r.top + scrollY, o = origin(), ok = false, h, cl;
     note.removeAttribute("data-compact");   // first, so the height below is the full one
+    var NOTE_W = pin.size || 264; note.style.width = NOTE_W + "px";   // local on purpose: this note's own width
     h = note.offsetHeight; cl = Math.max(EDGE, Math.min(r.left, vw - NOTE_W - EDGE));   // cl: the clamped left that is probed and used
     if (r.right + 8 + NOTE_W + EDGE <= vw && !coversContent(r.right + 8, r.top, h)) { left = r.right + scrollX + 8; ok = true; }
     else if (r.left - 34 - NOTE_W >= EDGE && !coversContent(r.left - 34 - NOTE_W, r.top, h)) { left = r.left + scrollX - 34 - NOTE_W; ok = true; }
@@ -655,9 +894,85 @@
     rev.ui.layer.appendChild(b);
     return b;
   }
+  var STATUS_WORD = { done: "Fixed", "your-call": "Your call" };
+  var STATUS_NAME = { "new": "Open", done: "Fixed", "your-call": "Your call" };
+  var STATUS_PICK = [["new", "Open"], ["done", "Fixed"], ["your-call", "Your call"]];
+  // Default pin color per status key: new = Open, done = Fixed, your-call = Your call.
+  var STATUS_KEY = { "new": "yellow", done: "green", "your-call": "orange" };
+  var STATUS_COLOR = {}; for (var sk in STATUS_KEY) STATUS_COLOR[sk] = PALETTE[STATUS_KEY[sk]];
+  function statusKey(pin) { return STATUS_COLOR[pin.status] ? pin.status : "new"; }
+  // The one status menu on screen: {btn, menu, out}; opening another one closes it.
+  var openMenu = null;
+  function closeMenu(refocus) {
+    var m = openMenu; if (!m) return;
+    openMenu = null; m.menu.remove(); m.btn.setAttribute("aria-expanded", "false");
+    doc.removeEventListener("click", m.out, true);
+    if (refocus) m.btn.focus({ preventScroll: true });
+  }
+  function setStatus(pin, st) { pin.status = st; touch(pin); rev.save(); sync(); }
+  // Status control for a note or a list row: a menu button (Open, Fixed, Your call).
+  function statusControl(pin) {
+    var wrap = el_("span", "rev-status-wrap"), b = el_("button", "rev-status-btn", STATUS_NAME[statusKey(pin)]);
+    b.type = "button"; b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false"); b.setAttribute("aria-label", "Status of pin " + pin.n + ": " + STATUS_NAME[statusKey(pin)]);
+    b.addEventListener("click", function (e) {
+      e.stopPropagation();
+      var was = openMenu && openMenu.btn === b; closeMenu(false);
+      if (was) return;
+      var menu = el_("div", "rev-status-menu"), items = [];
+      menu.setAttribute("role", "menu");
+      STATUS_PICK.forEach(function (d) {
+        var it = el_("button", "rev-status-item", d[1]); it.type = "button"; it.setAttribute("role", "menuitem"); it.tabIndex = -1;
+        if (statusKey(pin) === d[0]) it.setAttribute("aria-current", "true");
+        it.addEventListener("click", function (ev) { ev.stopPropagation(); closeMenu(true); setStatus(pin, d[0]); });
+        items.push(it); menu.appendChild(it);
+      });
+      menu.addEventListener("keydown", function (ev) {
+        var i = items.indexOf(doc.activeElement), k = ev.key;
+        if (k === "Escape") closeMenu(true);
+        else if (k === "ArrowDown") items[Math.min(items.length - 1, i + 1)].focus();
+        else if (k === "ArrowUp") items[Math.max(0, i - 1)].focus();
+        else if (k === "Enter" || k === " ") { if (i >= 0) items[i].click(); }
+        else if (k !== "Tab") return;
+        else { closeMenu(false); return; }
+        ev.preventDefault(); ev.stopPropagation();
+      });
+      var out = function (ev) { if (!menu.contains(ev.target) && ev.target !== b) closeMenu(false); };
+      doc.addEventListener("click", out, true);
+      wrap.appendChild(menu); b.setAttribute("aria-expanded", "true");
+      openMenu = { btn: b, menu: menu, out: out };
+      (items.filter(function (x) { return x.hasAttribute("aria-current"); })[0] || items[0]).focus({ preventScroll: true });
+    });
+    wrap.appendChild(b);
+    return wrap;
+  }
+  function colorKey(pin) { return normColor(pin.color) || STATUS_KEY[statusKey(pin)]; }
+  function paintOf(pin) { return PALETTE[colorKey(pin)]; }
+  // Eight swatch buttons; pick(key) runs on a click and the pressed one is marked.
+  function swatchRow(cur, pick) {
+    var w = el_("div", "rev-swatches"); w.setAttribute("role", "group"); w.setAttribute("aria-label", "Pin color");
+    PALETTE_KEYS.forEach(function (k) {
+      var b = el_("button", "rev-swatch"); b.type = "button"; b.setAttribute("data-rev-swatch", k); b.setAttribute("aria-label", k); b.title = k;
+      b.setAttribute("aria-pressed", k === cur ? "true" : "false");
+      b.addEventListener("click", function (e) {
+        e.stopPropagation();
+        [].forEach.call(w.children, function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        pick(k);
+      });
+      w.appendChild(b);
+    });
+    return w;
+  }
+  // Black or white text, whichever reads better on the hex color.
+  function inkOn(hex) {
+    var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ""); if (!m) return "#1B1B1B";
+    return (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) > 150 ? "#1B1B1B" : "#FFFFFF";
+  }
+  // data-rev-color holds the palette key: the painted one, else the status default.
+  function markPainted(el, pin) { el.setAttribute("data-rev-color", colorKey(pin)); }
   function makeNoteEl(pin) {
-    var note = el_("div", "rev-note");
-    note.setAttribute("data-rev-ui", ""); note.setAttribute("data-new", ""); note.setAttribute("role", "dialog");
+    var note = el_("div", "rev-note"); note.setAttribute("data-rev-note", pin.id);
+    note.setAttribute("data-rev-ui", ""); if (root.hasAttribute("data-rev-mounted")) note.setAttribute("data-new", "");   // a note restored at start-up does not animate
+    note.setAttribute("role", "dialog");
     note.addEventListener("animationend", function () { note.removeAttribute("data-new"); note.removeAttribute("data-saved"); });
     note.addEventListener("keydown", function (e) {
       if (pin.state !== "open") return;
@@ -668,11 +983,44 @@
     return note;
   }
 
+  // Draws (or removes) the post-it of one pin next to the box r.
+  function drawNote(pin, r, placed) {
+    var note = notes[pin.id], want = pin.state !== "hidden";
+    if (!want) { if (note) { note.remove(); delete notes[pin.id]; } return; }
+    var created = !note;
+    if (created) { note = notes[pin.id] = makeNoteEl(pin); rev.ui.layer.appendChild(note); }
+    if (created || note._st !== pin.state) renderNote(pin, note);
+    note.setAttribute("data-state", pin.state);
+    note.setAttribute("data-parity", pin.n % 2 ? "odd" : "even");
+    if (pin.state === "editing" && note._pickColor) note.setAttribute("data-rev-color", note._pickColor);   // an unsaved swatch pick survives a redraw (Bigger note)
+    else markPainted(note, pin);
+    var sb = note.querySelector(".rev-status-btn");
+    if (sb) { sb.textContent = STATUS_NAME[statusKey(pin)]; sb.setAttribute("aria-label", "Status of pin " + pin.n + ": " + STATUS_NAME[statusKey(pin)]); }
+    if (pin.size) note.setAttribute("data-sized", ""); else note.removeAttribute("data-sized");   // a resized note sits straight, so its width is its box width
+    note.setAttribute("aria-label", "Post-it for pin " + pin.n);
+    layoutNote(pin, note, r);
+    note._home = { left: parseFloat(note.style.left) || 0, top: parseFloat(note.style.top) || 0 };
+    var np = notePos[pin.id];
+    if (np) {   // a moved post-it keeps the reader's spot: it skips the push-down but other post-its still avoid it
+      var c = clampToPin(pin, note, note._home.left + np.dx, note._home.top + np.dy);
+      note.style.left = c.left + "px"; note.style.top = c.top + "px"; note.setAttribute("data-moved", ""); placed.push(note);
+    } else { note.removeAttribute("data-moved"); avoidNotes(note, placed); }
+    setOrigin(pin, note);
+    leaderLine(pin, note);
+  }
+
   // Redraws every pin and post-it from rev.state.pins; safe to call at any time.
   function sync() {
     syncTimer = 0;
     if (!rev.ui.layer) return;
     var pins = rev.state.pins, live = {}, perTarget = {}, placed = [], pinBoxes = [], o = origin();
+    if (!leaders) {
+      leaders = doc.createElementNS("http://www.w3.org/2000/svg", "svg");
+      leaders.setAttribute("class", "rev-leaders"); leaders.setAttribute("data-rev-ui", ""); leaders.setAttribute("aria-hidden", "true");
+      rev.ui.layer.appendChild(leaders);
+    }
+    while (leaders.firstChild) leaders.removeChild(leaders.firstChild);
+    pins.forEach(function (p) { pinEls[p.id] || (pinEls[p.id] = makePinEl(p)); });
     var items = pins.map(function (p, i) { return { pin: p, el: targetOf(p), i: i }; }).filter(function (x) { return x.el && !inClosedDetails(x.el); });
     items.sort(function (a, b) { var c = a.el.compareDocumentPosition(b.el); return c & 4 ? -1 : c & 2 ? 1 : a.i - b.i; });
     items.forEach(function (x, n) {
@@ -680,9 +1028,10 @@
       live[pin.id] = true;
       var b = pinEls[pin.id] || (pinEls[pin.id] = makePinEl(pin));
       b.setAttribute("data-rev-target", pin.target);
-      b.firstChild.firstChild.textContent = n + 1;
-      b.setAttribute("aria-label", "Pin " + (n + 1) + ": " + (pin.text || (pin.quote && pin.quote.exact) || "").slice(0, 60));
+      b.firstChild.firstChild.textContent = pin.n;
+      b.setAttribute("aria-label", "Pin " + pin.n + ": " + (pin.text || (pin.quote && pin.quote.exact) || "").slice(0, 60));
       if (pin.status === "done") b.setAttribute("data-done", ""); else b.removeAttribute("data-done");
+      var paint = paintOf(pin); markPainted(b, pin); b.style.backgroundColor = paint; b.style.color = inkOn(paint);
       b.style.display = k > MAX_DRAWN ? "none" : "";
       var more = b.querySelector(".rev-pin-more");
       if (k === 1) {
@@ -698,22 +1047,22 @@
       for (var s = 0; s < 6 && k <= MAX_DRAWN && hitsPin(); s++) { if (px - 24 >= minPx) px -= 24; else py += 24; }
       b.style.left = px + "px"; b.style.top = py + "px";
       if (k <= MAX_DRAWN) pinBoxes.push([px, py]);   // a pin hidden by the per-target cap takes no stacking slot
-      var note = notes[pin.id], want = pin.state !== "hidden" && pin.status !== "done";
-      if (want) {
-        var created = !note;
-        if (created) { note = notes[pin.id] = makeNoteEl(pin); rev.ui.layer.appendChild(note); }
-        if (created || note._st !== pin.state) renderNote(pin, note);
-        note.setAttribute("data-state", pin.state);
-        note.setAttribute("data-parity", (n + 1) % 2 ? "odd" : "even");
-        note.setAttribute("aria-label", "Post-it for pin " + (n + 1));
-        layoutNote(pin, note, r);
-        avoidNotes(note, placed);
-        setOrigin(pin, note);
-      } else if (note) { note.remove(); delete notes[pin.id]; }
+      drawNote(pin, r, placed);
+    });
+    // A pin whose target is not on this page still gets a badge, in a row at the top right of the page; its note opens beside the badge.
+    pins.filter(function (p) { return !targetOf(p); }).forEach(function (pin, k) {
+      var b = pinEls[pin.id] || (pinEls[pin.id] = makePinEl(pin)), paint = paintOf(pin);
+      live[pin.id] = true;
+      b.setAttribute("data-rev-target", pin.target); b.setAttribute("data-orphan", ""); b.removeAttribute("data-done");
+      b.firstChild.firstChild.textContent = pin.n;
+      b.setAttribute("aria-label", "Pin " + pin.n + " (not found on this page): " + (pin.text || "").slice(0, 60));
+      markPainted(b, pin); b.style.backgroundColor = paint; b.style.color = inkOn(paint);
+      b.style.left = (doc.documentElement.clientWidth - (rev.state.panel ? PANEL_W : 0) - 40 - k * 26 + scrollX - o.x) + "px"; b.style.top = (12 + scrollY - o.y) + "px";
+      drawNote(pin, b.getBoundingClientRect(), placed);
     });
     for (var pid in pinEls) if (!live[pid]) { pinEls[pid].remove(); delete pinEls[pid]; }
     for (var nid in notes) if (!live[nid]) { notes[nid].remove(); delete notes[nid]; }
-    var anyOpen = pins.some(function (p) { return p.state !== "hidden"; }), ha = rev.ui.toolbar.querySelector('[data-rev-act="hideall"]');
+    var anyOpen = pins.some(function (p) { return live[p.id] && p.state !== "hidden"; }), ha = rev.ui.toolbar.querySelector('[data-rev-act="hideall"]');
     if (ha) { var lab = anyOpen ? "Hide all post-its" : "Show all post-its"; ha.setAttribute("aria-label", lab); ha.lastChild.textContent = lab; }
   }
   function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 100); }
@@ -727,13 +1076,16 @@
     });
     rev.on("action", function (e) {
       if (e.detail.act !== "hideall") return;
-      var any = rev.state.pins.some(function (p) { return p.state !== "hidden"; });
-      rev.state.pins.forEach(function (p) { if (any) { p.state = "hidden"; delete keep[p.id]; } else if ((p.text || "").trim()) { p.state = "open"; } });
+      var shows = function (p) { var t = targetOf(p); return !t || !inClosedDetails(t); };
+      var any = rev.state.pins.some(function (p) { return shows(p) && p.state !== "hidden"; });
+      rev.state.pins.forEach(function (p) { if (!shows(p)) return; if (any) { p.state = "hidden"; sessionOpen(p.id, false); } else if ((p.text || "").trim()) { p.state = "open"; } });
       rev.save(); sync();
     });
     window.addEventListener("resize", syncSoon);
     doc.addEventListener("toggle", syncSoon, true);
     if (window.ResizeObserver) new ResizeObserver(syncSoon).observe(doc.body);
+    // A page edit outside the layer (a block inserted above a pin) moves targets: redraw before the next frame, never for the layer's own changes.
+    new MutationObserver(function (recs) { if (recs.some(function (r) { return !rev.ui.layer.contains(r.target) && !(r.target.closest && r.target.closest('[data-rev-ui]')); })) sync(); }).observe(doc.body, { childList: true, subtree: true });
     sync();
   }
 
@@ -743,8 +1095,7 @@
     if (!id) return null;
     var now = new Date().toISOString().replace(/\.\d+Z$/, "Z"), text = (el.textContent || "").replace(/\s+/g, " ").trim();
     var pin = { id: uuid(), target: id, kind: kindOf(el), section: sectionOf(el) || "", intent: "", text: "", state: "editing", status: "new",
-      created: now, modified: now, quote: { exact: text.slice(0, 200), prefix: "", suffix: "" } };
-    foldOthers(pin);
+      n: rev.state.nextN++, born: pageRound, created: now, modified: now, quote: { exact: text.slice(0, 200), prefix: "", suffix: "" } };
     rev.state.pins.push(pin);
     fresh[pin.id] = true;
     var detail = { targetId: id, method: method, t0: t0, t1: null, inputs: { contextmenu: 1, click: 1, drag: 2, key: 1 }[method], pin: pin };
@@ -757,20 +1108,6 @@
     return pin;
   }
   rev.place = place; rev.widen = widen;
-
-  function setArmed(on) {
-    rev.state.armed = on;
-    root.toggleAttribute("data-rev-armed", on);
-    var b = rev.ui.toolbar.querySelector('[data-rev-act="click"]');
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-    if (on && !armChip) {
-      armChip = doc.createElement("div"); armChip.className = "rev-chip"; armChip.setAttribute("data-rev-ui", "");
-      armChip.textContent = "Click to pin - Esc to stop";
-      armChip.style.cssText = "position:fixed;left:56px;top:calc(50% + 140px);pointer-events:none;z-index:calc(var(--rev-z) + 3)";
-      rev.ui.layer.appendChild(armChip);
-    } else if (!on && armChip) { armChip.remove(); armChip = null; showHi(null); }
-    rev.save();
-  }
 
   function endDrag(target) {
     var g = dragging; dragging = null;
@@ -787,27 +1124,13 @@
     // right-click: capture phase, skipped on Shift, mode off, blank space and runtime UI
     doc.addEventListener("contextmenu", function (e) {
       if (rev.state.mode !== "on" || e.shiftKey) return;
-      var el = resolveEvent(e);
-      // the left toolbar can sit over page content: look through it to the page object underneath
-      if (!el && e.target.closest && e.target.closest("#rev-toolbar")) {
-        var under = doc.elementsFromPoint(e.clientX, e.clientY);
-        for (var u = 0; u < under.length && !el; u++) if (!under[u].closest("[data-rev-ui]")) el = resolveFrom(under[u]);
-      }
+      var el = resolveThrough(e);
       if (!el) return;
       e.preventDefault(); t0 = performance.now();
       place(el, "contextmenu");
     }, true);
 
-    // armed click-to-pin: links, buttons, summary and submit stop working until Esc
-    function armedBlock(e) {
-      if (!rev.state.armed || rev.state.mode !== "on" || (e.target.closest && e.target.closest("[data-rev-ui]"))) return;
-      e.preventDefault(); e.stopPropagation();
-      if (e.type === "click") { var el = resolveEvent(e); t0 = performance.now(); if (el) place(el, "click"); }
-    }
-    ["click", "auxclick", "mousedown", "submit"].forEach(function (t) { doc.addEventListener(t, armedBlock, true); });
-    rev.on("action", function (e) { if (e.detail.act === "click") setArmed(!rev.state.armed); });
-    rev.on("mode", function (e) { if (e.detail.mode !== "on") { showHi(null); if (rev.state.armed) setArmed(false); } });
-    if (rev.state.armed && rev.state.mode === "on") setArmed(true); else rev.state.armed = false;
+    rev.on("mode", function (e) { if (e.detail.mode !== "on") showHi(null); });
 
     // drag a pin from the toolbar: pointer events, ghost follows, highlight under it
     rev.ui.toolbar.addEventListener("pointerdown", function (e) {
@@ -821,13 +1144,12 @@
       if (dragging) { moveGhost(e); showHi(resolveFrom(doc.elementFromPoint(e.clientX, e.clientY))); return; }
       if (rev.state.mode !== "on") return;
       lastNode = e.target;
-      if (rev.state.armed) { showHi(resolveEvent(e)); return; }
       clearTimeout(hoverTimer);   // right-click highlight waits 80 ms so fast travel does not flicker
       hoverTimer = setTimeout(function () { showHi(lastNode && lastNode.closest && !lastNode.closest("[data-rev-ui]") ? resolveFrom(lastNode) : null); }, 80);
     }, { passive: true });
     doc.addEventListener("pointerup", function (e) { if (dragging) endDrag(resolveFrom(doc.elementFromPoint(e.clientX, e.clientY))); });
 
-    // keyboard: J K move, Enter pins, L list, C arm, Alt+Up/Down widen/narrow, Esc closes the top-most thing
+    // keyboard: J K move, Enter pins, L list, Alt+Up/Down widen/narrow, Esc closes the top-most thing
     var trail = [], keyHint = false;
     doc.addEventListener("keydown", function (e) {
       var t = e.target, tag = t && t.localName;
@@ -835,7 +1157,7 @@
       var navKey = e.key.toLowerCase() === "j" || e.key.toLowerCase() === "k" || (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown"));
       if (e.key !== "Escape" && t && t.closest && t.closest("[data-rev-ui]") && !(navKey && t.closest(".rev-pin"))) return;   // keys on a revision control belong to that control; a focused pin still lets J/K and Alt+Up/Down through
       if (e.key === "Escape") {
-        if (dragging) endDrag(null); else if (rev.state.armed) setArmed(false); else showHi(null);
+        if (dragging) endDrag(null); else showHi(null);
         return;
       }
       if (rev.state.mode !== "on") return;
@@ -854,14 +1176,13 @@
         }
         if (n2) { trail = []; n2.scrollIntoView({ block: "nearest" }); showHi(n2); if (!keyHint) { keyHint = true; rev.toast("Keys: J/K move, Enter pins, Alt+Up widens, Esc closes", null, null, 6000); } }
       } else if (k === "enter" && hiTarget) { e.preventDefault(); t0 = performance.now(); place(hiTarget, "key"); }
-      else if (k === "c") setArmed(!rev.state.armed);
       else if (k === "l") rev.emit("action", { act: "list", button: null });
     });
   }
 
   /* ---------- list panel and TOC markers (design ## Pin list panel and TOC markers) ---------- */
   var ENTRY_SEL = 'nav a[href^="#"], .toc a[href^="#"], .stepmap [data-go], .steps-list [data-go], details.lvl > summary';
-  var panelBody, panelFilter, confirming = false, panelTimer = 0, tocTimer = 0;
+  var panelBody, panelFilter, panelChips, panelStrip, statusFilter = "all", confirming = false, panelTimer = 0, tocTimer = 0;
 
   function entryTarget(e) {
     var r = e.getAttribute("href") || e.getAttribute("data-go") || "";
@@ -934,7 +1255,10 @@
 
   function locate(pin, edit) {
     var el = targetOf(pin);
-    if (!el) { rev.toast("Pin target not found"); return; }
+    if (!el) {   // a pin whose target is not on this page has no place to scroll to, but its note can still open beside its badge
+      if (pin.state === "hidden") setState(pin, (pin.text || "").trim() ? "open" : "editing"); else rev.toast("Pin target not found");
+      return;
+    }
     for (var a = el.parentElement; a; a = a.parentElement) if (tagOf(a) === "details") a.open = true;
     if (edit) setState(pin, "editing");
     else if (pin.state === "hidden") setState(pin, (pin.text || "").trim() ? "open" : "editing");
@@ -952,20 +1276,49 @@
   function copyMarkdown() {
     var text = pinsByDocOrder().map((x, n) => {
       var p = x.pin, g = x.el && groupEl(x.el);
-      return (n + 1) + ". " + (g ? groupLabel(g, p) : "Orphaned") + " - " + (LABEL[p.kind] || "Item") + ": " + (p.text || "").replace(/\s+/g, " ").trim();
+      return p.n + ". " + (x.el ? groupLabel(g, p) : "Not found on this page") + " - " + (LABEL[p.kind] || "Item") + ": " + (p.text || "").replace(/\s+/g, " ").trim();
     }).join("\n");
     var t = el_("textarea"); t.value = text; doc.body.appendChild(t); t.select(); doc.execCommand("copy"); t.remove();
     rev.toast("Copied " + rev.state.pins.length + " pins");
   }
 
+  function x_el(pin) { return targetOf(pin); }
+  // Status filter chips with counts (All, Open, Fixed, Your call); they filter list rows only.
+  function renderChips() {
+    var counts = { all: rev.state.pins.length, newround: rev.state.pins.filter(p => (p.born || 1) === pageRound).length };
+    rev.state.pins.forEach(p => { var k = statusKey(p); counts[k] = (counts[k] || 0) + 1; });
+    panelChips.textContent = "";
+    [["all", "All"], ["new", "Open"], ["done", "Fixed"], ["your-call", "Your call"]].concat(pageRound > 1 ? [["newround", "New this round"]] : []).forEach(d => {
+      var text = d[1] + " " + (counts[d[0]] || 0);
+      if (!rev.state.panel) { panelChips.appendChild(el_("span", "rev-legend-item", text)); return; }   // a closed list shows plain text, so no hidden button counts as a visible chip
+      var c = btn_("", text, "rev-chip");
+      c.setAttribute("aria-pressed", statusFilter === d[0] ? "true" : "false");
+      c.addEventListener("click", () => { statusFilter = d[0]; renderPanel(); });
+      panelChips.appendChild(c);
+    });
+  }
+  // One line at the top of the pin list: the round, what the agent did last round, and how many pins are archived.
+  function renderStrip() {
+    var c = { done: 0, kept: 0, orphaned: 0 }, any = false;
+    rev.state.pins.forEach(p => { var h = (p.history || [])[(p.history || []).length - 1]; if (h && h.round === pageRound - 1 && c[h.verdict] != null) { c[h.verdict]++; any = true; } });
+    var t = "Round " + pageRound + ".";
+    if (any) t += " Last round: " + [["done", "fixed"], ["kept", "kept"], ["orphaned", "not found"]].filter(d => c[d[0]]).map(d => c[d[0]] + " " + d[1]).join(", ") + ".";
+    if (archiveItems.length) t += " Archived: " + archiveItems.length + ".";
+    panelStrip.textContent = t;
+  }
   function renderPanel() {
     panelTimer = 0;
     if (confirming || !panelBody) return;
     var q = panelFilter.value.trim().toLowerCase(), groups = [], byKey = new Map();
     panelBody.textContent = "";
+    refreshDelAll();
+    renderChips();
+    renderStrip();
     pinsByDocOrder().forEach(x => {
-      var g = x.el ? groupEl(x.el) : null, key = x.el ? (g || "page") : "orphan", label = x.el ? groupLabel(g, x.pin) : "Orphaned";
-      if (q && (x.pin.text || "").toLowerCase().indexOf(q) < 0 && label.toLowerCase().indexOf(q) < 0) return;
+      if (statusFilter === "newround") { if ((x.pin.born || 1) !== pageRound) return; }
+      else if (statusFilter !== "all" && statusKey(x.pin) !== statusFilter) return;
+      var g = x.el ? groupEl(x.el) : null, key = x.el ? (g || "page") : "orphan", label = x.el ? groupLabel(g, x.pin) : "Not found on this page";
+      if (q && (x.pin.text || "").toLowerCase().indexOf(q) < 0 && (x.pin.title || "").toLowerCase().indexOf(q) < 0 && label.toLowerCase().indexOf(q) < 0) return;
       if (!byKey.has(key)) { var grp = { key: key, label: label, rows: [] }; byKey.set(key, grp); if (key === "orphan") groups.unshift(grp); else groups.push(grp); }
       byKey.get(key).rows.push(x.pin);
     });
@@ -976,14 +1329,25 @@
       grp.rows.forEach(pin => {
         var row = el_("div", "rev-row rev-panel-row"), pb = pinEls[pin.id], head = el_("div", "rev-row-head"), q40 = pin.quote && pin.quote.exact;
         row.tabIndex = 0; row._pin = pin;
-        head.append(el_("b", "", "#" + (pb ? pb.firstChild.firstChild.textContent : "-")), el_("span", "rev-chip", LABEL[pin.kind] || "Item"));
+        // row: "#n" + intent + status / bold title / what to change / "Pinned on: <kind> - <quote>" / actions
+        head.append(el_("b", "rev-row-n", "#" + pin.n));
         if (pin.intent) head.append(el_("span", "rev-chip", pin.intent));
-        row.append(head, el_("div", "rev-row-text", pin.text || "(no comment yet)"));
-        if (q40) row.append(el_("div", "rev-row-quote", q40.length > 40 ? q40.slice(0, 40).replace(/\s+\S*$/, "") + "..." : q40));
-        var acts = el_("div", "rev-row-acts"), ed = btn_("", "Edit"), del = btn_("", "Delete");
+        head.append(statusControl(pin));
+        markPainted(row, pin); row.style.borderLeft = "6px solid " + paintOf(pin);
+        row.append(head);
+        row.append(el_("div", "rev-row-title", pin.title || (pin.text || "").split("\n")[0].slice(0, 60) || "(no title)"));
+        row.append(el_("div", "rev-row-text", pin.text || "(no comment yet)"));
+        var hl = historyLines(pin); if (hl) row.append(hl);
+        var where = "Pinned on: " + (LABEL[pin.kind] || "Item") + (q40 ? ' - "' + (q40.length > 60 ? q40.slice(0, 60).replace(/\s+\S*$/, "") + "..." : q40) + '"' : "");
+        row.append(el_("div", "rev-row-where", where));
+        var acts = el_("div", "rev-row-acts"), isOpen = pin.state === "open" || pin.state === "editing";
+        var op = btn_("", isOpen ? "Hide" : "Show"), ed = btn_("", "Edit"), del = btn_("", "Delete");
+        del.classList.add("rev-row-del");
+        op.addEventListener("click", e => { e.stopPropagation(); if (isOpen) hideNote(pin); else locate(pin, false); });
         ed.addEventListener("click", e => { e.stopPropagation(); locate(pin, true); });
         del.addEventListener("click", e => { e.stopPropagation(); askIn(del, "Delete?", () => { deletePin(pin); }); });
-        acts.append(ed, del); row.append(acts);
+        var dot = el_("span", "rev-row-dot"); dot.style.backgroundColor = paintOf(pin); dot.setAttribute("aria-hidden", "true"); head.prepend(dot);
+        acts.append(op, ed, del); row.append(acts);
         row.addEventListener("click", () => { locate(pin, false); });
         wrap.appendChild(row);
       });
@@ -993,22 +1357,31 @@
   function setPanel(on) {
     rev.state.panel = on; rev.ui.panel.toggleAttribute("data-open", on); root.toggleAttribute("data-rev-panel", on);
     rev.ui.toolbar.querySelector('[data-rev-act="list"]').setAttribute("aria-pressed", on);
-    if (on) renderPanel();
+    if (on) renderPanel(); else renderChips();
     rev.save();
     sync(); syncSoon();   // the page may reflow around the panel: redraw the overlay now and once more after it settles
   }
 
   /* ---------- Save revisions (design ## Save and export, decision D8) ---------- */
   function annotationPage() {
-    return { "@context": "http://www.w3.org/ns/anno.jsonld", type: "AnnotationPage", "rev:doc": docId,
+    var page = { "@context": "http://www.w3.org/ns/anno.jsonld", type: "AnnotationPage", "rev:doc": docId,
       items: rev.state.pins.filter(p => (p.text || "").trim()).map(p => {   // a pin with no comment has nothing to revise
-        return { id: p.id, type: "Annotation", motivation: "editing", created: p.created, modified: p.modified,
-          body: { type: "TextualBody", format: "text/plain", purpose: "editing", value: p.text },
+        var item = { id: p.id, type: "Annotation", motivation: "editing", created: p.created, modified: p.modified,
+          body: Object.assign({ type: "TextualBody", format: "text/plain", purpose: "editing", value: p.text }, p.title ? { title: p.title } : {}),
           target: { source: "urn:rev:" + docId, selector: [
             { type: "CssSelector", value: '[data-rev-id="' + p.target + '"]' },
             { type: "TextQuoteSelector", exact: (p.quote && p.quote.exact) || p.target, prefix: (p.quote && p.quote.prefix) || "", suffix: (p.quote && p.quote.suffix) || "" }] },
-          "rev:kind": p.kind, "rev:section": p.section, "rev:intent": p.intent, "rev:state": p.state, "rev:status": p.status, "rev:keep": !!keep[p.id] };
+          "rev:kind": p.kind, "rev:section": p.section, "rev:intent": p.intent, "rev:state": p.state, "rev:status": p.status, "rev:n": p.n };
+        if (p.color) item["rev:color"] = p.color;
+        if (p.size) item["rev:size"] = p.size;
+        if (p.born > 1) item["rev:born"] = p.born;
+        if (p.history && p.history.length) item["rev:history"] = p.history;
+        return item;
       }) };
+    if (pageRound > 1) page["rev:round"] = pageRound;
+    page["rev:nextN"] = rev.state.nextN;
+    if (archiveItems.length) page["rev:archive"] = archiveItems;
+    return page;
   }
   function exportHtml() {
     var snap = window.__revSnap, snapEl = doc.querySelector("script[data-rev=snap]");
@@ -1018,7 +1391,7 @@
       return (snapEl.compareDocumentPosition(s) & 4) && s.id !== "rev-annotations";
     }).map(s => s.outerHTML).join("\n");
     var json = JSON.stringify(annotationPage(), null, 1).replace(/</g, "\\u003c");
-    var block = '<script type="application/ld+json" id="rev-annotations">' + json + "</script>";
+    var block = '<script type="application/ld+json" id="rev-' + 'annotations">' + json + "</script>";
     var at = snap.lastIndexOf("</body>");
     return "<!DOCTYPE html>\n" + (at < 0 ? snap + tail + block : snap.slice(0, at) + tail + "\n" + block + "\n" + snap.slice(at));
   }
@@ -1032,7 +1405,8 @@
     doc.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     rev.ui.toolbar.querySelector('[data-rev-act="save"]').removeAttribute("data-dirty");
-    rev.toast("Saved " + a.download);
+    // a page cannot read the real folder path, so the message names the browser's download folder
+    rev.toast("Saved " + a.download + " to your browser's download folder", null, null, 10000, true);
   }
   rev.exportHtml = exportHtml;
 
@@ -1051,8 +1425,13 @@
     });
     var hd = el_("div", "rev-panel-head"), x = btn_("Close pin list", "Close", "rev-panel-close");
     x.addEventListener("click", () => { setPanel(false); });
+    delAllBtn = btn_("", "Delete all completed"); delAllBtn.addEventListener("click", deleteAllCompleted);
     hd.append(el_("span", "rev-panel-title", "Pin list"), x);
-    foot.append(sv, cp, cl); p.append(hd, panelFilter, panelBody, foot);
+    panelChips = el_("div", "rev-panel-chips"); panelChips.id = "rev-legend"; panelChips.setAttribute("role", "group"); panelChips.setAttribute("aria-label", "Filter pins by status");
+    panelStrip = el_("div", "rev-panel-strip");
+    delAllHost = el_("div", "rev-panel-bulk rev-panel-foot");
+    foot.append(sv, cp, cl); p.append(hd, panelFilter, panelChips, panelStrip, panelBody, delAllHost, foot);
+    renderChips();
     panelFilter.addEventListener("input", renderPanel);
     p.addEventListener("keydown", e => {
       var row = e.target.closest(".rev-row"), rows = [...panelBody.querySelectorAll(".rev-row")], i = rows.indexOf(row), k = e.key;
@@ -1063,7 +1442,7 @@
       else if (k === "ArrowUp") (rows[i - 1] || row).focus();
       else if (k === "Enter") locate(row._pin, false);
       else if (k === "e" || k === "E") locate(row._pin, true);
-      else if (k === "Delete") row.querySelector(".rev-row-acts button:last-child").click();
+      else if (k === "Delete") row.querySelector(".rev-row-acts .rev-row-del").click();
       else return;
       e.preventDefault(); e.stopPropagation();
     });
@@ -1078,12 +1457,21 @@
     paintToc();
   }
 
+  // Pages of one family share localStorage["rev-family:<family>"] = the newest round opened in this browser.
+  function checkFamily() {
+    var key = "rev-family:" + family, seen = 0;
+    try { seen = parseInt(localStorage.getItem(key), 10) || 0; if (seen < pageRound) localStorage.setItem(key, String(pageRound)); } catch (e) { return; }
+    if (seen <= pageRound) return;
+    var b = el_("div", "rev-banner", "A newer version of this page (round " + seen + ") was opened in this browser. Pins added here go to round " + pageRound + ".");
+    b.setAttribute("data-rev-ui", ""); b.setAttribute("role", "status"); doc.body.appendChild(b);
+  }
+
   /* ---------- start ---------- */
   function start() {
     rev.state = loadState();
-    keep = rev.state.keep;
     stampIds();
     buildUi();
+    checkFamily();
     installPlacement();
     installPins();
     installPanel();
@@ -1097,21 +1485,23 @@
     window.addEventListener("resize", applyNarrow);
     rev.setMode(rev.state.mode);
     // start-up mode set is not an edit; restored local pins that differ from the file's embedded pins are unsaved
-    var sig = function (p) { return [p.id, p.text, p.intent, p.modified].join("|"); };
+    var sig = function (p) { return [p.id, p.text, p.intent, p.modified, p.title || "", p.color || ""].join("|"); };
     var local = rev.state.pins.map(sig).sort().join(";"), embedded = embeddedPins().map(sig).sort().join(";");
     var unsaved = local !== embedded || rev.state.deleted.length > 0;
     rev.ui.toolbar.querySelector('[data-rev-act="save"]')[unsaved ? "setAttribute" : "removeAttribute"]("data-dirty", "");
     applyNarrow();
     probeCollision();
     clearFixedLeft();
+    installToolbarDrag();
     window.addEventListener("resize", queueClear);
     // a side menu that slides in ends its move with one of these
     doc.addEventListener("transitionend", queueClear, true);
     doc.addEventListener("animationend", queueClear, true);
     new MutationObserver(trackMenu).observe(doc.documentElement, { attributes: true, attributeFilter: ["class"] });
+    rev.flush();   // this page owns its storage key from the moment it opens, not 300 ms later
     root.setAttribute("data-rev-mounted", "");
-    if (memoryOnly) rev.toast("Pins are not saved in this browser - use Save revisions");
     rev.emit("ready", {});
+    setTimeout(function () { started = true; }, WRITE_DELAY_MS + 50);  // writes queued while loading stay quiet
   }
   if (doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else start();
 })();

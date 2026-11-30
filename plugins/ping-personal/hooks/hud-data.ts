@@ -33,23 +33,6 @@ export function collect(prev: HudState | undefined, u: U, modelId: string, nowMs
   }
 }
 
-// A background or workflow agent this session started and has not seen finish.
-export type Bg = { id: string; act: string; tMs: number }
-
-// Now text while background agents run; none running -> undefined (the caller shows 'idle').
-export function waitingText(bg: Bg[] | undefined): string | undefined {
-  if (!bg?.length) return undefined
-  const newest = bg.reduce((a, b) => (b.tMs > a.tMs ? b : a))
-  return `waiting: ${bg.length} agent${bg.length === 1 ? '' : 's'} running, ${newest.act}`
-}
-
-// agent.spawn input -> 'Agent (scan repo)' or 'Workflow agent 4 (review)', same cut as activity().
-export function spawnAct(e: { description?: string; workflow?: { agentIndex: number } }): string {
-  const d = String(e.description ?? ''), a = d.length > 30 ? d.slice(0, 29) + '...' : d
-  const tail = a ? ` (${a})` : ''
-  return e.workflow ? `Workflow agent ${e.workflow.agentIndex}${tail}` : `Agent${tail}`
-}
-
 // Same entry shape quota.ps1 prints, so /personal-quota can read either source.
 export function snapshot(sessionId: string, s: HudState, nowMs: number, codex?: Codex | null) {
   const ageSec = s.lastRefreshMs === undefined ? null : Math.round((nowMs - s.lastRefreshMs) / 1000)
@@ -87,38 +70,6 @@ export function parseGoal(text: string, slug: string): Goal | null {
   return { slug, done, total: rows.length, step: next[ti], phase: next[0], blocked: /\bblocked\b/i.test(next[si] ?? '') }
 }
 
-export function goalBar(done: number, total: number, bar: string, empty: string): string {
-  const n = Math.round((done / total) * 10)
-  return `[${bar.repeat(n)}${empty.repeat(10 - n)}]`
-}
-
-// Claude's own step list. e = tool.call input, r = its answer (TaskCreate's id is only in the answer).
-// TodoWrite replaces the list; TaskCreate / TaskUpdate / TaskList fold into it; other tools -> undefined.
-export type Task = { id: string; title: string; status: string }
-export function foldTasks(prev: Task[] | undefined, e: any, r: any): Task[] | undefined {
-  const list = prev ?? [], res = r?.result, id = String(e?.taskId)
-  switch (e?.tool) {
-    case 'TodoWrite':
-      return Array.isArray(e.todos) ? e.todos.map((t: any, i: number) => ({ id: String(i), title: String(t.content), status: String(t.status) })) : undefined
-    case 'TaskCreate':
-      return res?.task?.id ? [...list, { id: String(res.task.id), title: String(e.subject), status: 'pending' }] : undefined
-    case 'TaskUpdate':
-      if (!list.some(t => t.id === id)) return undefined
-      if (e.status === 'deleted') return list.filter(t => t.id !== id)
-      return list.map(t => (t.id === id ? { ...t, title: e.subject ?? t.title, status: e.status ?? t.status } : t))
-    case 'TaskList':
-      return Array.isArray(res?.tasks) ? res.tasks.map((t: any) => ({ id: String(t.id), title: String(t.subject), status: String(t.status) })) : undefined
-  }
-  return undefined
-}
-
-// Task list -> done count, total and the step to show (in progress, else next pending); empty -> null.
-export function taskBar(tasks?: Task[] | null): { done: number; total: number; current: string } | null {
-  if (!tasks?.length) return null
-  const cur = tasks.find(t => t.status === 'in_progress') ?? tasks.find(t => t.status !== 'completed')
-  return { done: tasks.filter(t => t.status === 'completed').length, total: tasks.length, current: cur ? cur.title : 'all done' }
-}
-
 // tool.call input -> 'Running Bash (npm test)'; a workflow script's agent -> 'Workflow agent 4 (review)'.
 export function activity(e: any): string {
   if (!e?.tool) return 'idle'
@@ -132,8 +83,11 @@ export function activity(e: any): string {
 
 export type Win = { pct: number; resetsAtMs: number }
 export type Codex = { fiveH?: Win; sevenD?: Win }
-export type Status = { branch: string; defaultBranch: string; mem?: string; codex?: Codex | null }
-export type Step = { thinking?: string | number; cacheHitPct?: number }
+// memPct = committed memory %; disks = free GB per watched drive, dropGB = how far it fell since the session started.
+export type Disk = { name: string; freeGB: number; dropGB?: number }
+export type Status = { branch: string; defaultBranch: string; mem?: string; memPct?: number; disks?: Disk[]; codex?: Codex | null }
+// tMs = when the last model step ended: the cache clock counts down from it.
+export type Step = { thinking?: string | number; cacheHitPct?: number; tMs?: number }
 
 // Codex rollout log -> its last rate_limits reading (primary 300 min = 5h, secondary 10080 min = 7d).
 export function parseCodex(text: string, nowMs: number): Codex | null {
@@ -183,6 +137,26 @@ export function memText(totalKb: number, freeKb: number): string | undefined {
   if (!(totalKb > 0)) return undefined
   const g = (kb: number) => Math.round(kb / 1048576)
   return `${g(totalKb - freeKb)}/${g(totalKb)}G`
+}
+
+// The drives the Branch row watches (D10: startdev C: runs near 3 GB free).
+export const BOX_DISKS = ['C:', 'D:']
+
+// readBox's PowerShell output -> memory and disk fields. Line 1: total KB, free KB, committed %; then '<drive> <free bytes>'.
+// disk0 = free GB per drive at session start; a drop of more than 0 is kept as dropGB.
+export function parseBox(out: string, disk0: Record<string, number> | undefined): Pick<Status, 'mem' | 'memPct' | 'disks'> {
+  const [head, ...rest] = String(out ?? '').trim().split(/\r?\n/).filter(Boolean)
+  if (!head) return {}
+  const [t, f, c] = head.trim().split(/\s+/).map(Number)
+  const r: Pick<Status, 'mem' | 'memPct' | 'disks'> = { mem: memText(t, f) }
+  if (Number.isFinite(c)) r.memPct = c
+  const disks = rest.map(l => l.trim().split(/\s+/)).filter(([n, b]) => BOX_DISKS.includes(n) && Number.isFinite(Number(b)))
+    .map(([name, b]) => {
+      const freeGB = Math.round((Number(b) / 2 ** 30) * 10) / 10, drop = Math.round(((disk0?.[name] ?? freeGB) - freeGB) * 10) / 10
+      return drop > 0 ? { name, freeGB, dropGB: drop } : { name, freeGB }
+    })
+  if (disks.length) r.disks = disks
+  return r
 }
 
 // Snapshot names are '<session uuid>.json'; nothing else is ever handed to a delete process.

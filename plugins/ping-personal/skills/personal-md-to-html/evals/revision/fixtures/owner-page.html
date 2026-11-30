@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Owner Page</title>
+<style>
+body{font-family:serif;margin:0;color:#222;background:#fff}
+.content{margin:0;padding:16px 24px;max-width:760px}
+nav.contents{position:fixed;top:80px;right:16px;width:160px;visibility:hidden}
+nav.contents.shown{visibility:visible}
+nav.contents a{display:block;color:#222}
+</style>
+</head><body>
+<nav class="contents" id="contents"><a href="#alpha">Alpha</a><a href="#beta">Beta</a></nav>
+<div class="content" id="block">
+<h1>Owner Page</h1>
+<section id="alpha"><h2>Alpha</h2>
+<p>Alpha paragraph one has plain words about apples and pears for the reader.</p>
+<p>Alpha paragraph two has more plain words about plums and cherries.</p>
+<p>Alpha paragraph three keeps the page long enough to scroll down.</p>
+</section>
+<section id="beta"><h2>Beta</h2>
+<p>Beta paragraph one talks about rivers and lakes in simple sentences.</p>
+<p>Beta paragraph two talks about hills and valleys in simple sentences.</p>
+<p>Beta paragraph three talks about fields and forests in simple sentences.</p>
+<div style="height:1400px"></div>
+<p>Last paragraph at the bottom of the page.</p>
+</section>
+</div>
+<script>
+addEventListener("scroll",function(){document.getElementById("contents").classList.toggle("shown",scrollY>200);});
+</script>
+</body></html>
