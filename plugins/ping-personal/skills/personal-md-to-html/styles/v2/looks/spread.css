@@ -1,0 +1,174 @@
+/* Look: spread. A two-page magazine spread per idea on desktop: the figure is pinned on the left
+   page (sticky) while the thinking prompts scroll on the right page. Stacks to one column on a
+   phone. Loads after tokens.css and common.css. */
+@import url("https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,600;6..72,700&display=swap");
+
+body.look-spread {
+  --vv-bg: #f5f5f1;
+  --vv-surface: #ffffff;
+  --vv-ink: #1a1b18;
+  --vv-muted: #575a52;
+  --vv-line: #d8d8d0;
+  --vv-accent: #1d6a46;
+  --vv-accent-ink: #ffffff;
+  --vv-accent-soft: color-mix(in srgb, var(--vv-accent) 12%, var(--vv-surface));
+  --vv-ink-2: color-mix(in srgb, var(--vv-ink) 60%, var(--vv-surface));
+  --vv-ink-3: color-mix(in srgb, var(--vv-ink) 32%, var(--vv-surface));
+  --vv-ink-4: color-mix(in srgb, var(--vv-ink) 7%, var(--vv-surface));
+  --vv-font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --vv-font-body: "Newsreader", Georgia, "Times New Roman", serif;
+  --sp-sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  font-size: 19px;
+  line-height: 1.55;
+  overflow-x: clip;
+}
+@media (prefers-color-scheme: dark) {
+  /* Dark: a reading room. Warm charcoal paper, soft white type, a lighter green. */
+  body.look-spread {
+    --vv-bg: #131512;
+    --vv-surface: #1b1e1a;
+    --vv-ink: #ebeae3;
+    --vv-muted: #a9aca2;
+    --vv-line: #33372f;
+    --vv-accent: #7fd1a5;
+    --vv-accent-ink: #131512;
+  }
+}
+
+.look-spread ::selection { background: var(--vv-accent-soft); color: var(--vv-ink); }
+.look-spread :focus-visible { outline: 2px solid var(--vv-accent); outline-offset: 3px; }
+/* Reset the neutral frame from learn.css that this look replaces. Later rules set the look's own. */
+.look-spread .vv-learn { border-top: 0; }
+.look-spread .vv-predict, .look-spread .vv-myth { border: 0; border-radius: 0; background: none; margin: 0; }
+.look-spread .vv-probe, .look-spread .vv-check, .look-spread .vv-ask { margin: 0; }
+.look-spread .vv-learn .vv-fig { margin-top: 0; margin-bottom: 0; }
+.look-spread .vv-hero, .look-spread .vv-toc, .look-spread .vv-sec { max-width: 1440px; margin-inline: auto; padding-inline: 24px; box-sizing: border-box; }
+
+/* Hero: a centered magazine opener. */
+.look-spread .vv-kicker { display: none; }
+.look-spread .vv-hero { padding-top: 64px; text-align: center; }
+.look-spread .vv-hero h1 { font: 700 clamp(2.4rem, 6vw, 4.6rem)/1.02 var(--vv-font-display); letter-spacing: -.02em; margin: 0 auto 20px; max-width: 18ch; text-wrap: balance; }
+.look-spread .vv-dek { font-size: 1.25rem; max-width: 50ch; margin: 0 auto; color: var(--vv-muted); text-wrap: balance; }
+
+/* Contents: a centered line of entries between two rules. */
+.look-spread .vv-toc {
+  width: calc(100% - 48px); padding-inline: 0; display: flex; flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 8px 32px; margin-top: 40px;
+  padding-top: 16px; padding-bottom: 16px; border-top: 1px solid var(--vv-ink); border-bottom: 1px solid var(--vv-ink);
+}
+.look-spread .vv-toc a { border-bottom: 0; color: var(--vv-ink); text-decoration: none; font: 400 .9375rem/1.4 var(--sp-sans); max-width: 32ch; }
+.look-spread .vv-toc a:hover { color: var(--vv-accent); }
+.look-spread .vv-sec > h2, .look-spread .vv-sec > details.lvl > summary > h2, .look-spread .vv-quiz > h2 { font: 600 1rem var(--sp-sans); text-align: center; margin: 48px 0 0; color: var(--vv-muted); }
+
+/* One spread. */
+.look-spread .vv-learn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 48px 0; border-bottom: 1px solid var(--vv-line); }
+.look-spread .vv-num { margin: 0; font: 700 3.5rem/1 var(--vv-font-display); color: var(--vv-accent); font-variant-numeric: lining-nums; }
+.look-spread .vv-key { margin: 0; font: 700 clamp(1.75rem, 3.2vw, 2.6rem)/1.1 var(--vv-font-display); letter-spacing: -.015em; text-wrap: balance; }
+.look-spread .vv-idea { margin: 0; max-width: 62ch; text-wrap: pretty; }
+.look-spread .vv-idea::first-letter { float: left; font: 700 3.6em/.82 var(--vv-font-display); margin: 6px 10px 0 0; color: var(--vv-accent); }
+
+/* The figure page. */
+.look-spread .vv-fig { position: relative; border: 1px solid var(--vv-line); border-radius: 4px; padding: 28px 24px 20px; background: var(--vv-surface); box-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 12px 32px rgba(0, 0, 0, .06); }
+.look-spread .vv-fig .vv-svg { max-width: 100%; transition: filter var(--vv-t-step) var(--vv-ease), opacity var(--vv-t-step) var(--vv-ease); }
+.look-spread .vv-fig figcaption { font: 400 .875rem/1.4 var(--sp-sans); color: var(--vv-muted); margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--vv-line); }
+
+/* Prediction: set as a standfirst with an accent rule above and below. */
+.look-spread .vv-predict { border-top: 2px solid var(--vv-accent); border-bottom: 1px solid var(--vv-line); padding: 14px 0 16px; }
+.look-spread .vv-q { margin: 0 0 10px; font: 600 1.25rem/1.3 var(--vv-font-display); }
+.look-spread .vv-predict summary { cursor: pointer; display: inline-block; list-style: none; font: 600 .9375rem var(--sp-sans); color: var(--vv-accent-ink); background: var(--vv-accent); padding: 8px 16px; border-radius: 4px; }
+.look-spread .vv-predict summary::-webkit-details-marker { display: none; }
+.look-spread .vv-predict details[open] summary { background: transparent; color: var(--vv-accent); padding-left: 0; }
+.look-spread .vv-predict details p { margin: 8px 0 0; }
+
+/* Misconception: a pull quote between rules. */
+.look-spread .vv-myth { margin: 8px 0; padding: 18px 0; border-top: 1px solid var(--vv-ink); border-bottom: 1px solid var(--vv-ink); }
+.look-spread .vv-wrong { margin: 0 0 10px; font: 600 1.375rem/1.25 var(--vv-font-display); color: var(--vv-muted); text-decoration: line-through; text-decoration-color: var(--vv-accent); text-decoration-thickness: 2px; }
+.look-spread .vv-right { margin: 0; }
+
+/* Probes and checks: sidebar items with small sans labels. */
+.look-spread .vv-probe { display: grid; gap: 0; }
+.look-spread .vv-probe .vv-note { padding: 12px 0; border-bottom: 1px solid var(--vv-line); }
+.look-spread .vv-probe .vv-note-q { cursor: pointer; font-weight: 600; }
+.look-spread .vv-probe .vv-note p { margin: 8px 0 0; color: var(--vv-muted); }
+.look-spread .vv-check { margin: 0; padding: 16px 18px 16px 44px; background: var(--vv-accent-soft); border-radius: 4px; display: grid; gap: 10px; }
+.look-spread .vv-check li { padding-left: 6px; }
+.look-spread .vv-check li::marker { font: 700 1rem var(--vv-font-display); color: var(--vv-accent); }
+.look-spread .vv-check summary { cursor: pointer; }
+.look-spread .vv-check details p { margin: 6px 0 0; color: var(--vv-muted); }
+
+/* Ask box. */
+.look-spread .vv-ask { display: grid; gap: 8px; padding: 16px 18px; border: 1px solid var(--vv-line); border-radius: 4px; background: var(--vv-surface); }
+.look-spread .vv-ask label { font: 600 .9375rem var(--sp-sans); }
+.look-spread .vv-ask textarea { box-sizing: border-box; width: 100%; min-height: 72px; padding: 10px; font: inherit; color: var(--vv-ink); background: var(--vv-bg); border: 1px solid var(--vv-line); border-radius: 4px; }
+.look-spread .vv-ask button { justify-self: start; padding: 8px 16px; border: 0; border-radius: 4px; background: var(--vv-ink); color: var(--vv-bg); font: 600 .9375rem var(--sp-sans); cursor: pointer; }
+.look-spread .vv-ask-status { margin: 0; font: .875rem var(--sp-sans); color: var(--vv-muted); }
+
+/* Desktop: figure-first spread. The figure page (63 percent) sticks on the left while the prompts
+   page (37 percent, about 50ch at 18 px) scrolls on the right. Narrower screens stack. */
+@media (min-width: 1200px) {
+  .look-spread .vv-learn { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); column-gap: 40px; padding: 64px 0; font-size: 18px; }
+  .look-spread .vv-learn > .vv-fig { padding: 24px 12px 16px; }
+  .look-spread .vv-learn > * { grid-column: 2; }
+  .look-spread .vv-learn > .vv-fig { grid-column: 1; grid-row: 1 / span 8; position: sticky; top: 24px; align-self: start; }
+}
+
+
+/* The spread figure lives in its own sticky column, so the centered 960 px breakout from learn.css
+   is turned off here; the column is 63 percent of the spread (labels measured at 11 px or more). */
+@media (min-width: 1000px) {
+  .look-spread .vv-learn .vv-fig { width: auto; max-width: none; transform: none; margin-left: 0; }
+}
+
+/* Second drawing (.vv-alt, "another way to draw it") gets its own row directly under the main figure,
+   so the two never share a grid cell. The review verdict row spans the full width; auto-placement
+   puts it in a new row after the idea, never inside an empty cell. */
+@media (min-width: 1200px) {
+  /* Two drawings share the left page: the main one sticks within rows 1-4, the alt within rows 5 on.
+     A sticky grid item stays inside its own grid area, so the two cannot slide over each other. */
+  .look-spread .vv-learn:has(.vv-alt) > .vv-fig { grid-row: 1 / span 4; }
+  .look-spread .vv-learn:has(.vv-alt) > .vv-fig.vv-alt { grid-row: 5 / span 6; }
+}
+
+/* Diagram interior. Magazine plate: thin ink rules on white, the focal box in a pale green wash with a green rule.
+   The selectors start with body.look-spread .vv-learn .vv-svg so they outrank the neutral learn.css
+   strokes. Lines keep 3:1 and labels 4.5:1 against the figure; the accent stays on the focal part. */
+body.look-spread {
+  --d-box: var(--vv-surface); --d-box-line: var(--vv-ink-2); --d-box-w: 1px; --d-rx: 2px;
+  --d-line: var(--vv-ink-2); --d-line-w: 1.25px;
+  --d-text: var(--vv-ink); --d-font: var(--sp-sans); --d-tx-w: 400;
+  --d-note: var(--vv-muted); --d-note-font: var(--vv-font-body); --d-note-size: 13px;
+  --d-focal: var(--vv-accent-soft); --d-focal-line: var(--vv-accent); --d-focal-ink: var(--vv-ink);
+  --d-pill: var(--vv-accent-soft); --d-pill-line: var(--vv-accent);
+  --d-vn1: var(--vv-ink); --d-vn2: var(--vv-accent); --d-vn3: var(--vv-warn); --d-vn-op: .16;
+  --d-ov: var(--vv-accent); --d-ov-op: .35;
+  --d-num-font: var(--vv-font-display);
+}
+body.look-spread .vv-learn .vv-svg .bx { fill: var(--d-box); stroke: var(--d-box-line); stroke-width: var(--d-box-w); stroke-linejoin: round; }
+body.look-spread .vv-learn .vv-svg rect.bx, body.look-spread .vv-learn .vv-svg rect.pill { rx: var(--d-rx); ry: var(--d-rx); }
+body.look-spread .vv-learn .vv-svg .ln { stroke: var(--d-line); stroke-width: var(--d-line-w); stroke-linecap: round; }
+body.look-spread .vv-learn .vv-svg .ln.heavy { stroke: var(--vv-ink); stroke-width: calc(var(--d-line-w) + 1px); }
+body.look-spread .vv-learn .vv-svg .hd, body.look-spread .vv-learn .vv-svg .dot { fill: var(--d-line); }
+body.look-spread .vv-learn .vv-svg .tx, body.look-spread .vv-learn .vv-svg .ot, body.look-spread .vv-learn .vv-svg text.in { fill: var(--d-text); font-family: var(--d-font); font-weight: var(--d-tx-w); }
+body.look-spread .vv-learn .vv-svg .bd { font-weight: 700; }
+body.look-spread .vv-learn .vv-svg .nt, body.look-spread .vv-learn .vv-svg .mk { fill: var(--d-note); font-family: var(--d-note-font); font-size: var(--d-note-size); }
+body.look-spread .vv-learn .vv-svg .pill { fill: var(--d-pill); stroke: var(--d-pill-line); }
+body.look-spread .vv-learn .vv-svg .vn { fill-opacity: var(--d-vn-op); stroke: var(--d-line); stroke-width: var(--d-box-w); }
+body.look-spread .vv-learn .vv-svg .vn1 { fill: var(--d-vn1); }
+body.look-spread .vv-learn .vv-svg .vn2 { fill: var(--d-vn2); }
+body.look-spread .vv-learn .vv-svg .vn3 { fill: var(--d-vn3); }
+body.look-spread .vv-learn .vv-svg .ov { fill: var(--d-ov); fill-opacity: var(--d-ov-op); }
+/* Numbers use a numeral face with lining figures, so a 0 never reads as a letter O. */
+body.look-spread .vv-learn .vv-svg .big, body.look-spread .vv-learn .vv-svg .bigc, body.look-spread .vv-learn .vv-svg .bigu,
+body.look-spread .vv-learn .vv-svg .num { font-family: var(--d-num-font); font-variant-numeric: lining-nums tabular-nums; }
+body.look-spread .vv-learn .vv-svg .big, body.look-spread .vv-learn .vv-svg .num { fill: var(--vv-ink); }
+/* The focal part. */
+body.look-spread .vv-learn .vv-svg .focal .bx { fill: var(--d-focal); stroke: var(--d-focal-line); stroke-width: calc(var(--d-box-w) + 1.25px); }
+body.look-spread .vv-learn .vv-svg .focal .tx, body.look-spread .vv-learn .vv-svg .focal text.in { fill: var(--d-focal-ink); }
+body.look-spread .vv-learn .vv-svg .focal .ot, body.look-spread .vv-learn .vv-svg .focal .lb.out { fill: var(--d-text); }
+/* A note in a focal group may sit inside the box or below it; ink reads on both the light focal fill and the figure. */
+body.look-spread .vv-learn .vv-svg .focal .nt { fill: var(--vv-ink); }
+body.look-spread .vv-learn .vv-svg .focal .dot, body.look-spread .vv-learn .vv-svg .focal .big { fill: var(--vv-accent); }
+body.look-spread .vv-learn .vv-svg .focal .pill { stroke: var(--vv-accent); stroke-width: 2px; }
+body.look-spread .vv-learn .vv-svg .lk.focal .ln, body.look-spread .vv-learn .vv-svg .lp.focal .ln { stroke: var(--vv-accent); }
+body.look-spread .vv-learn .vv-svg .lk.focal .hd, body.look-spread .vv-learn .vv-svg .lp.focal .hd { fill: var(--vv-accent); }
+/* END interior */
+

@@ -1,0 +1,196 @@
+/* Look: redline. Red, black and white, set as an engineering drawing sheet. Each idea is one sheet:
+   a ruled frame with zone ticks, the figure as the drawing area (its own border and ticks), a notes
+   column on the right (probes and checks as numbered drawing notes), a title block in the bottom-right
+   corner holding the sheet number and the key message, and the myth marked with a red revision cloud.
+   Loads after tokens.css, common.css and learn.css. */
+@import url("https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap");
+
+body.look-redline {
+  --vv-bg: #ffffff;
+  --vv-surface: #ffffff;
+  --vv-ink: #0a0a0a;
+  --vv-muted: #565656;
+  --vv-line: #0a0a0a;
+  --vv-accent: #d6001c;
+  --vv-accent-ink: #ffffff;
+  --rl-hair: #cfcfcf;
+  --rl-wash: #fff1f2;
+  /* Revision cloud: a scalloped red border drawn as a 36 px tile (border-image). */
+  --rl-cloud: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='none' stroke='%23d6001c' stroke-width='2' d='M0 6A6 6 0 0 1 12 6A6 6 0 0 1 24 6A6 6 0 0 1 36 6M30 0A6 6 0 0 1 30 12A6 6 0 0 1 30 24A6 6 0 0 1 30 36M36 30A6 6 0 0 1 24 30A6 6 0 0 1 12 30A6 6 0 0 1 0 30M6 36A6 6 0 0 1 6 24A6 6 0 0 1 6 12A6 6 0 0 1 6 0'/%3E%3C/svg%3E");
+  --vv-accent-soft: color-mix(in srgb, var(--vv-accent) 12%, var(--vv-surface));
+  --vv-ink-2: color-mix(in srgb, var(--vv-ink) 60%, var(--vv-surface));
+  --vv-ink-3: color-mix(in srgb, var(--vv-ink) 35%, var(--vv-surface));
+  --vv-ink-4: color-mix(in srgb, var(--vv-ink) 7%, var(--vv-surface));
+  --vv-radius-svg: 0;
+  --vv-font-display: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --vv-font-body: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --rl-pen: "Segoe Print", "Bradley Hand", "Marker Felt", "Comic Sans MS", cursive;
+  overflow-x: clip;
+}
+@media (prefers-color-scheme: dark) {
+  /* Dark: a blackline print. White ink on black, the red pen brightened. */
+  body.look-redline {
+    --vv-bg: #0b0b0b;
+    --vv-surface: #0b0b0b;
+    --vv-ink: #f5f5f5;
+    --vv-muted: #a8a8a8;
+    --vv-line: #f5f5f5;
+    --vv-accent: #ff5560;
+    --vv-accent-ink: #0b0b0b;
+    --rl-hair: #3a3a3a;
+    --rl-wash: #2a0d10;
+    --rl-cloud: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Cpath fill='none' stroke='%23ff5560' stroke-width='2' d='M0 6A6 6 0 0 1 12 6A6 6 0 0 1 24 6A6 6 0 0 1 36 6M30 0A6 6 0 0 1 30 12A6 6 0 0 1 30 24A6 6 0 0 1 30 36M36 30A6 6 0 0 1 24 30A6 6 0 0 1 12 30A6 6 0 0 1 0 30M6 36A6 6 0 0 1 6 24A6 6 0 0 1 6 12A6 6 0 0 1 6 0'/%3E%3C/svg%3E");
+  }
+}
+
+.look-redline ::selection { background: var(--vv-accent); color: var(--vv-accent-ink); }
+.look-redline :focus-visible { outline: 2px solid var(--vv-accent); outline-offset: 2px; }
+/* Reset the neutral frame from learn.css that this look replaces. */
+.look-redline .vv-learn { border-top: 0; }
+.look-redline .vv-predict, .look-redline .vv-myth { border: 0; border-radius: 0; background: none; margin: 0; }
+.look-redline .vv-probe, .look-redline .vv-check, .look-redline .vv-ask { margin: 0; }
+.look-redline .vv-learn .vv-fig { margin-top: 0; margin-bottom: 0; }
+.look-redline .vv-hero, .look-redline .vv-toc, .look-redline .vv-sec { max-width: 1240px; margin-inline: auto; padding-inline: 24px; box-sizing: border-box; }
+
+/* Hero: heavy black headline over one red rule. */
+.look-redline .vv-kicker { display: none; }
+.look-redline .vv-hero { padding-top: 56px; }
+.look-redline .vv-hero h1 { font: 800 clamp(2.4rem, 6vw, 5rem)/1 var(--vv-font-display); letter-spacing: -.03em; margin: 0 0 20px; max-width: 16ch; text-wrap: balance; }
+.look-redline .vv-dek { font-size: 1.125rem; max-width: 58ch; margin: 0; padding-top: 16px; border-top: 6px solid var(--vv-accent); }
+
+/* Contents: a drawing index. */
+.look-redline .vv-toc { width: calc(100% - 48px); padding-inline: 0; display: grid; margin-top: 40px; border-top: 2px solid var(--vv-line); }
+.look-redline .vv-toc a { display: block; padding: 12px 0; border-bottom: 1px solid var(--rl-hair); color: var(--vv-ink); text-decoration: none; font-weight: 600; }
+.look-redline .vv-toc a:hover { color: var(--vv-accent); }
+.look-redline .vv-sec > h2, .look-redline .vv-sec > details.lvl > summary > h2, .look-redline .vv-quiz > h2 { font: 800 1.5rem var(--vv-font-display); margin: 64px 0 0; }
+
+/* The sheet: a ruled frame. */
+.look-redline .vv-learn { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 24px 16px; margin-top: 28px; border: 2px solid var(--vv-line); background: var(--vv-surface); }
+.look-redline .vv-idea { margin: 0; max-width: 64ch; text-wrap: pretty; }
+
+/* Title block parts: sheet number cell and key cell. */
+.look-redline .vv-num { margin: 0; width: 64px; height: 64px; display: grid; place-items: center; box-sizing: border-box; background: var(--vv-ink); color: var(--vv-bg); font: 800 2rem/1 var(--vv-font-display); font-variant-numeric: lining-nums; }
+.look-redline .vv-key { margin: 0; padding: 14px 16px; border: 2px solid var(--vv-line); font: 800 1.375rem/1.2 var(--vv-font-display); letter-spacing: -.01em; text-wrap: balance; }
+
+/* Drawing area: bordered, with zone ticks every 80 px on all four edges. */
+.look-redline .vv-fig {
+  position: relative; border: 2px solid var(--vv-line); border-radius: 0; padding: 22px 12px 18px;
+  background:
+    linear-gradient(to right, var(--vv-ink) 1px, transparent 1px) left top / 80px 8px repeat-x,
+    linear-gradient(to right, var(--vv-ink) 1px, transparent 1px) left bottom / 80px 8px repeat-x,
+    linear-gradient(to bottom, var(--vv-ink) 1px, transparent 1px) left top / 8px 80px repeat-y,
+    linear-gradient(to bottom, var(--vv-ink) 1px, transparent 1px) right top / 8px 80px repeat-y,
+    var(--vv-surface);
+}
+.look-redline .vv-fig .vv-svg { max-width: 960px; margin-inline: auto; }
+
+/* Prediction: a red review comment on the drawing. */
+.look-redline .vv-predict { position: relative; border: 2px solid var(--vv-accent); padding: 14px 16px; background: var(--vv-surface); }
+.look-redline .vv-q { margin: 0 0 12px; font-weight: 600; font-size: 1.0625rem; }
+.look-redline .vv-predict summary { display: inline-block; cursor: pointer; list-style: none; padding: 8px 14px; background: var(--vv-ink); color: var(--vv-bg); font: 800 .875rem var(--vv-font-body); text-transform: uppercase; letter-spacing: .08em; }
+.look-redline .vv-predict summary::-webkit-details-marker { display: none; }
+.look-redline .vv-predict details[open] summary { background: var(--vv-accent); color: var(--vv-accent-ink); }
+.look-redline .vv-predict details p { margin: 12px 0 0; }
+
+/* Myth: a revision cloud. The wrong belief is struck out; the correction is in red pen. */
+.look-redline .vv-myth { padding: 14px 18px; border: 12px solid transparent; border-image: var(--rl-cloud) 12 round; background: var(--rl-wash); background-clip: padding-box; }
+.look-redline .vv-wrong { margin: 0; font-weight: 600; color: var(--vv-muted); text-decoration: line-through; text-decoration-color: var(--vv-accent); text-decoration-thickness: 3px; }
+.look-redline .vv-right { margin: 10px 0 0; font: 400 1.0625rem/1.45 var(--rl-pen); color: var(--vv-accent); }
+
+/* Notes column: probes and checks as numbered drawing notes. */
+.look-redline .vv-probe, .look-redline .vv-check { display: grid; gap: 0; border-top: 2px solid var(--vv-line); counter-reset: note; }
+.look-redline .vv-probe::before { content: "Notes"; font: 800 .8125rem var(--vv-font-body); text-transform: uppercase; letter-spacing: .1em; padding: 10px 0 6px; }
+.look-redline .vv-check::before { content: "Check"; font: 800 .8125rem var(--vv-font-body); text-transform: uppercase; letter-spacing: .1em; padding: 10px 0 6px; }
+.look-redline .vv-probe .vv-note, .look-redline .vv-check li { counter-increment: note; display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--rl-hair); }
+.look-redline .vv-probe .vv-note::before, .look-redline .vv-check li::before { content: counter(note) "."; font-weight: 800; grid-row: 1 / span 2; }
+.look-redline .vv-check { margin: 0; padding: 0; list-style: none; }
+.look-redline .vv-probe .vv-note-q, .look-redline .vv-check summary { cursor: pointer; font-weight: 600; }
+.look-redline .vv-check summary::marker { color: var(--vv-accent); }
+.look-redline .vv-probe .vv-note p, .look-redline .vv-check details p { margin: 8px 0 0; color: var(--vv-muted); }
+
+/* Ask box: a dashed markup box. */
+.look-redline .vv-ask { display: grid; gap: 8px; padding: 14px; border: 2px dashed var(--vv-line); }
+.look-redline .vv-ask label { font-weight: 800; }
+.look-redline .vv-ask textarea { box-sizing: border-box; width: 100%; min-height: 72px; padding: 10px; font: inherit; color: var(--vv-ink); background: var(--vv-surface); border: 1px solid var(--vv-line); border-radius: 0; }
+.look-redline .vv-ask button { justify-self: start; padding: 10px 16px; border: 0; border-radius: 0; background: var(--vv-ink); color: var(--vv-bg); font: 800 .875rem var(--vv-font-body); text-transform: uppercase; letter-spacing: .08em; cursor: pointer; }
+.look-redline .vv-ask-status { margin: 0; font-size: .875rem; color: var(--vv-muted); }
+
+/* Desktop sheet: drawing area on the left, notes column on the right, title block in the bottom-right
+   corner. The frame carries zone ticks like a real drawing border. */
+@media (min-width: 1000px) {
+  .look-redline .vv-learn {
+    grid-template-columns: minmax(0, 1fr) 72px minmax(0, 272px); column-gap: 24px; row-gap: 20px; padding: 28px;
+    grid-template-areas:
+      "pred  probe probe"
+      "fig   probe probe"
+      "fig   check check"
+      "alt   check check"
+      "idea  ask   ask"
+      "myth  tbn   tbk";
+    background:
+      linear-gradient(to right, var(--vv-ink) 1px, transparent 1px) 40px top / 120px 10px repeat-x,
+      linear-gradient(to bottom, var(--vv-ink) 1px, transparent 1px) left 40px / 10px 120px repeat-y,
+      var(--vv-surface);
+  }
+  .look-redline .vv-predict { grid-area: pred; }
+  .look-redline .vv-fig { grid-area: fig; align-self: start; }
+  .look-redline .vv-learn .vv-fig { width: auto; max-width: none; margin-left: 0; transform: none; }
+  .look-redline .vv-learn .vv-fig.vv-alt { grid-area: alt; }
+  .look-redline .vv-probe { grid-area: probe; align-self: start; }
+  .look-redline .vv-check { grid-area: check; align-self: start; }
+  .look-redline .vv-idea { grid-area: idea; align-self: start; }
+  .look-redline .vv-myth { grid-area: myth; align-self: start; }
+  .look-redline .vv-ask { grid-area: ask; align-self: start; }
+  .look-redline .vv-num { grid-area: tbn; align-self: end; width: 72px; height: 100%; min-height: 64px; }
+  .look-redline .vv-key { grid-area: tbk; align-self: end; }
+}
+
+/* Diagram interior. Engineering drawing: black hairlines, square corners, no fills; the focal part is ringed in red pen over a pale red wash.
+   The selectors start with body.look-redline .vv-learn .vv-svg so they outrank the neutral learn.css
+   strokes. Lines keep 3:1 and labels 4.5:1 against the figure; the accent stays on the focal part. */
+body.look-redline {
+  --d-box: transparent; --d-box-line: var(--vv-ink); --d-box-w: 1.25px; --d-rx: 0px;
+  --d-line: var(--vv-ink); --d-line-w: 1.25px;
+  --d-text: var(--vv-ink); --d-font: var(--vv-font-body); --d-tx-w: 500;
+  --d-note: var(--vv-muted); --d-note-font: var(--vv-font-body); --d-note-size: 12px;
+  --d-focal: var(--rl-wash); --d-focal-line: var(--vv-accent); --d-focal-ink: var(--vv-ink);
+  --d-pill: transparent; --d-pill-line: var(--vv-ink);
+  --d-vn1: transparent; --d-vn2: transparent; --d-vn3: transparent; --d-vn-op: 0;
+  --d-ov: var(--vv-accent); --d-ov-op: .28;
+  --d-num-font: var(--vv-font-display);
+}
+body.look-redline .vv-learn .vv-svg .bx { fill: var(--d-box); stroke: var(--d-box-line); stroke-width: var(--d-box-w); stroke-linejoin: round; }
+body.look-redline .vv-learn .vv-svg rect.bx, body.look-redline .vv-learn .vv-svg rect.pill { rx: var(--d-rx); ry: var(--d-rx); }
+body.look-redline .vv-learn .vv-svg .ln { stroke: var(--d-line); stroke-width: var(--d-line-w); stroke-linecap: round; }
+body.look-redline .vv-learn .vv-svg .ln.heavy { stroke: var(--vv-ink); stroke-width: calc(var(--d-line-w) + 1px); }
+body.look-redline .vv-learn .vv-svg .hd, body.look-redline .vv-learn .vv-svg .dot { fill: var(--d-line); }
+body.look-redline .vv-learn .vv-svg .tx, body.look-redline .vv-learn .vv-svg .ot, body.look-redline .vv-learn .vv-svg text.in { fill: var(--d-text); font-family: var(--d-font); font-weight: var(--d-tx-w); }
+body.look-redline .vv-learn .vv-svg .bd { font-weight: 700; }
+body.look-redline .vv-learn .vv-svg .nt, body.look-redline .vv-learn .vv-svg .mk { fill: var(--d-note); font-family: var(--d-note-font); font-size: var(--d-note-size); }
+body.look-redline .vv-learn .vv-svg .pill { fill: var(--d-pill); stroke: var(--d-pill-line); }
+body.look-redline .vv-learn .vv-svg .vn { fill-opacity: var(--d-vn-op); stroke: var(--d-line); stroke-width: var(--d-box-w); }
+body.look-redline .vv-learn .vv-svg .vn1 { fill: var(--d-vn1); }
+body.look-redline .vv-learn .vv-svg .vn2 { fill: var(--d-vn2); }
+body.look-redline .vv-learn .vv-svg .vn3 { fill: var(--d-vn3); }
+body.look-redline .vv-learn .vv-svg .ov { fill: var(--d-ov); fill-opacity: var(--d-ov-op); }
+/* Numbers use a numeral face with lining figures, so a 0 never reads as a letter O. */
+body.look-redline .vv-learn .vv-svg .big, body.look-redline .vv-learn .vv-svg .bigc, body.look-redline .vv-learn .vv-svg .bigu,
+body.look-redline .vv-learn .vv-svg .num { font-family: var(--d-num-font); font-variant-numeric: lining-nums tabular-nums; }
+body.look-redline .vv-learn .vv-svg .big, body.look-redline .vv-learn .vv-svg .num { fill: var(--vv-ink); }
+/* The focal part. */
+body.look-redline .vv-learn .vv-svg .focal .bx { fill: var(--d-focal); stroke: var(--d-focal-line); stroke-width: calc(var(--d-box-w) + 1.25px); }
+body.look-redline .vv-learn .vv-svg .focal .tx, body.look-redline .vv-learn .vv-svg .focal text.in { fill: var(--d-focal-ink); }
+body.look-redline .vv-learn .vv-svg .focal .ot, body.look-redline .vv-learn .vv-svg .focal .lb.out { fill: var(--d-text); }
+/* A note in a focal group may sit inside the box or below it; ink reads on both the light focal fill and the figure. */
+body.look-redline .vv-learn .vv-svg .focal .nt { fill: var(--vv-ink); }
+body.look-redline .vv-learn .vv-svg .focal .dot, body.look-redline .vv-learn .vv-svg .focal .big { fill: var(--vv-accent); }
+body.look-redline .vv-learn .vv-svg .focal .pill { stroke: var(--vv-accent); stroke-width: 2px; }
+body.look-redline .vv-learn .vv-svg .lk.focal .ln, body.look-redline .vv-learn .vv-svg .lp.focal .ln { stroke: var(--vv-accent); }
+body.look-redline .vv-learn .vv-svg .lk.focal .hd, body.look-redline .vv-learn .vv-svg .lp.focal .hd { fill: var(--vv-accent); }
+
+/* Venn sets in redline are told apart by line pattern, as on a drawing, not by fill color. */
+body.look-redline .vv-learn .vv-svg .vn { stroke: var(--vv-ink); }
+body.look-redline .vv-learn .vv-svg .vn2 { stroke-dasharray: 8 4; }
+body.look-redline .vv-learn .vv-svg .vn3 { stroke-dasharray: 2 3; }
+/* END interior */
+

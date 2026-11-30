@@ -27,51 +27,56 @@ test('cell is a right-aligned 4-char percent', () => {
 test('OK wide and narrow rows match the presentation mockups', () => {
   const s = state(5, 72) // 5% at minute 228: 100% in ~72h, far past reset
   const w = rows(s)
-  expect(w).toHaveLength(4)
+  expect(w).toHaveLength(3) // 0.52: no Now row; the Run row shows only while a big run is live
   expect(w[0]).toBe('Model    Opus 5.5  | ctx  18% +12k  | 5h   5% reset 1h12  | 7d   1% reset 6d16h')
-  expect(w[1]).toBe(`Session  branch -  dir D:${B}...${B}demo-repo  cache  --`)
-  expect(w[2]).toBe('Now      idle')
-  expect(w[3]).toBe("Forecast  OK  5h won't run out: at this pace 100% in 72h12, after the reset in 1h12") // 5h quota only
-  expect(w[3]).not.toContain('18%')
+  expect(w[1]).toBe('Branch   -  cache  --')
+  expect(w[2]).toBe("Forecast  OK  5h won't run out: at this pace 100% in 72h12, after the reset in 1h12") // 5h quota only
+  expect(w[2]).not.toContain('18%')
   const n = rows(s, { bodyColumns: 90 })
   expect(n[0]).toBe('Model    Opus 5.5  | ctx  18% +12k  | 5h   5% reset 1h12  | 7d   1% reset 6d16h')
-  expect(n[3]).toBe("Forecast  OK  5h won't run out: at this pace 100% in 72h12, after the reset in 1h12")
-  expect(n[3]).not.toContain('18%')
+  expect(n[2]).toBe("Forecast  OK  5h won't run out: at this pace 100% in 72h12, after the reset in 1h12")
+  expect(n[2]).not.toContain('18%')
   for (const surface of ['terminal', 'desktop']) for (const bodyColumns of [140, 86]) expect(rows(s, { surface, bodyColumns })[0].endsWith(' reset 6d16h')).toBe(true) // 7d reset fits
-  for (const r of [...w, ...n]) expect(r.slice(0, 9)).toMatch(/^(Model|Session|Now|Forecast) *$/)
+  for (const r of [...w, ...n]) expect(r.slice(0, 9)).toMatch(/^(Model|Branch|Forecast) *$/)
 })
 
 test('RUNS OUT and TIGHT sentences name the actionable minutes', () => {
-  const r = rows(state(80, 72))[3] // pace 80/228 per min -> 100% in ~57m
+  const r = rows(state(80, 72))[2] // pace 80/228 per min -> 100% in ~57m
   expect(r).toBe('Forecast  RUNS OUT  5h will run out: at this pace 100% in 57m, 15m BEFORE the reset in 1h12 -- wrap up or pause')
-  const t = rows(state(70, 72))[3] // pace 70/228 -> 100% in ~98m, 26m to spare
+  const t = rows(state(70, 72))[2] // pace 70/228 -> 100% in ~98m, 26m to spare
   expect(t).toContain(' TIGHT  5h is close: at this pace 100% in 1h38, only 26m after the reset in 1h12 -- slow down')
   expect(t).not.toContain('ctx')
   // Narrow drops the advice after ' -- '.
-  expect(rows(state(80, 72), { bodyColumns: 86 })[3]).toBe('Forecast  RUNS OUT  5h will run out: at this pace 100% in 57m, 15m BEFORE the reset in 1h12')
-  expect(rows(state(1, 72))[3].endsWith(' LEARNING  5h under 2% used -- no pace yet')).toBe(true)
-  expect(rows(state(1, 72), { bodyColumns: 86 })[3].endsWith(' LEARNING  5h under 2% used')).toBe(true)
-  const runs = layout(state(80, 72), o())![3].spans.find(x => x.t === ' RUNS OUT ')!
+  expect(rows(state(80, 72), { bodyColumns: 86 })[2]).toBe('Forecast  RUNS OUT  5h will run out: at this pace 100% in 57m, 15m BEFORE the reset in 1h12')
+  expect(rows(state(1, 72))[2].endsWith(' LEARNING  5h under 2% used -- no pace yet')).toBe(true)
+  expect(rows(state(1, 72), { bodyColumns: 86 })[2].endsWith(' LEARNING  5h under 2% used')).toBe(true)
+  const runs = layout(state(80, 72), o())![2].spans.find(x => x.t === ' RUNS OUT ')!
   expect(runs).toMatchObject({ tone: 'bad', b: true, inv: true, keep: true })
-  const ok = layout(state(5, 72), o())![3].spans.find(x => x.t === ' OK ')!
+  const ok = layout(state(5, 72), o())![2].spans.find(x => x.t === ' OK ')!
   expect(ok).toMatchObject({ tone: 'ok', inv: false }) // OK is a plain green word, not a badge (decision 29)
 })
 
 test('past resetsAt shows 5h as   0%, never RUNS OUT', () => {
   const r = rows(state(99, -1))
   expect(r[0]).toContain('  | 5h   0%')
-  expect(r[3]).toContain(' LEARNING ')
+  expect(r[2]).toContain(' LEARNING ')
 })
 
 test('row budget, compact, off and statusLine', () => {
   const s = state(5, 72)
   const keys = (x: Partial<RenderOpts>) => layout(s, o(x))!.map(r => r.key)
-  expect(keys({ maxRows: 3 })).toEqual(['model', 'now', 'forecast'])
-  expect(keys({ maxRows: 2 })).toEqual(['now', 'forecast'])
-  expect(keys({ maxRows: undefined })).toHaveLength(4)
-  expect(keys({ mode: 'compact' })).toEqual(['now', 'forecast'])
-  expect(keys({ statusLinePresent: true })).toEqual(['model', 'now', 'forecast'])
-  expect(keys({ statusLinePresent: true, surface: 'desktop' })).toHaveLength(4)
+  // 0.52 keep order when rows are short: Run, choices, Action, Forecast, Model, Branch.
+  expect(keys({ maxRows: 3 })).toEqual(['model', 'cwd', 'forecast'])
+  expect(keys({ maxRows: 2 })).toEqual(['model', 'forecast'])
+  expect(keys({ maxRows: 1 })).toEqual(['forecast'])
+  expect(keys({ maxRows: undefined })).toHaveLength(3)
+  expect(keys({ mode: 'compact' })).toEqual(['forecast'])
+  expect(keys({ statusLinePresent: true })).toEqual(['model', 'forecast'])
+  expect(keys({ statusLinePresent: true, surface: 'desktop' })).toHaveLength(3)
+  const live = { run: { text: 'Big run: step 2 of 5 running, checked 3m ago.' } }
+  expect(keys({ ...live, maxRows: 2 })).toEqual(['run', 'forecast'])
+  expect(keys({ ...live, buttons: true, maxRows: 3 })).toEqual(['run', 'forecast', 'buttons'])
+  expect(keys({ ...live, buttons: true })).toEqual(['model', 'cwd', 'run', 'forecast', 'buttons'])
   expect(layout(s, o({ mode: 'off' }))).toBeNull()
   expect(keys({ mode: 'mini' })).toEqual(['mini']) // Hide state: one row, whatever the width or row budget
 })
@@ -79,13 +84,12 @@ test('row budget, compact, off and statusLine', () => {
 test('unprotected spans may truncate; chip, 5h and forecast never do', () => {
   const f = layout(state(80, 72), o())!
   expect(f[0].spans.find(x => x.t.includes('5h'))!.keep).toBe(true)
-  expect(f[3].spans.slice(0, 3).every(x => x.keep)).toBe(true)
+  expect(f[2].spans.slice(0, 3).every(x => x.keep)).toBe(true)
 })
 
-test('glyphs: unicode blocks by default on both surfaces, ascii on request', () => {
-  for (const surface of ['terminal', 'desktop']) {
-    expect(rows(undefined, { surface, glyphs: undefined, tasks: TASKS })[2]).toContain('[\u2588\u2588\u2588\u2591\u2591\u2591\u2591\u2591\u2591\u2591]') // Tasks bar
-  }
+test('glyphs: unicode edge by default, ascii on request; desktop spaces its cells', () => {
+  expect(layout(state(80, 72), o({ glyphs: undefined }))![0].spans[0].t).toBe('\u258c')
+  expect(layout(state(80, 72), o())![0].spans[0].t).toBe('|')
   expect(rows(state(5, 72), { surface: 'desktop' })[0]).toContain('  ctx  18% +12k  5h') // desktop: spaces, no dividers
 })
 
@@ -111,7 +115,7 @@ test('calm palette: all-healthy has no color but the OK word; RUNS OUT has red e
   expect(toned[0].inv).toBeFalsy()
   const hot = layout(state(80, 72), o())!
   expect(hot[0].spans[0]).toMatchObject({ t: '|', tone: 'bad' })
-  expect(hot[3].spans.find(x => x.svg)).toMatchObject({ t: ' RUNS OUT ', tone: 'bad', inv: true })
+  expect(hot[2].spans.find(x => x.svg)).toMatchObject({ t: ' RUNS OUT ', tone: 'bad', inv: true })
 })
 
 test('terminal numbers: green < 50, yellow 50-79, red >= 80; reset times in the time color; desktop numbers plain', () => {
@@ -128,7 +132,7 @@ test('terminal numbers: green < 50, yellow 50-79, red >= 80; reset times in the 
 test('Loading: no state shows ... chip and -- cells', () => {
   const r = rows(undefined)
   expect(r[0]).toContain('  | 5h   --')
-  expect(r[3].startsWith('Forecast  ... ')).toBe(true)
+  expect(r[2].startsWith('Forecast  ... ')).toBe(true)
 })
 
 test('burnSvg: scale, tick, clamp arrow, RUNS OUT gap, size cap', () => {
@@ -145,76 +149,59 @@ test('burnSvg: scale, tick, clamp arrow, RUNS OUT gap, size cap', () => {
   expect(burnSvg({ usedPct: 5, t100Min: 100, resetMin: 72, tone: 'ok' })).not.toContain('data-gap')
 })
 
-test('desktop forecast row carries the Svg; terminal does not; desktop narrow drops cwd path', () => {
+test('desktop forecast row carries the Svg; terminal does not', () => {
   const s = state(5, 72)
-  expect(layout(s, o({ surface: 'desktop' }))![3].svg).toContain('<svg')
-  expect(layout(s, o({ surface: 'desktop', bodyColumns: 86 }))![3].svg).toContain('<svg')
-  expect(layout(s, o())![3].svg).toBeUndefined()
-  expect(rows(s, { surface: 'desktop', bodyColumns: 86 })[1]).toBe('Session  branch -  cache  --')
+  expect(layout(s, o({ surface: 'desktop' }))![2].svg).toContain('<svg')
+  expect(layout(s, o({ surface: 'desktop', bodyColumns: 86 }))![2].svg).toContain('<svg')
+  expect(layout(s, o())![2].svg).toBeUndefined()
 })
 
-const TASKS = [{ id: '0', title: 'Write tests', status: 'completed' }, { id: '1', title: 'Implement', status: 'in_progress' }, { id: '2', title: 'Commit', status: 'pending' }]
-
-test('Now row: goal alone shows phase N of M (P%)', () => {
-  const r = layout(undefined, o({ now: 'Running Bash (npm test)', goals: [{ slug: 'ping-hud', done: 3, total: 7, step: 'Data layer' }] }))!
-  expect(rowText(r[2]).slice(1)).toBe('Now      Running Bash (npm test)  | Goal ping-hud 4/7  Data layer')
-  const d = layout(undefined, o({ surface: 'desktop', now: 'Running Bash (npm test)', goals: [{ slug: 'ping-hud', done: 3, total: 7, step: 'Data layer' }] }))!
-  expect(rowText(d[2]).slice(1)).toBe('Now      Running Bash (npm test)   Goal ping-hud [####......] phase 4 of 7 (43%): Data layer')
-  expect(d[2].spans.find(x => x.k === 'goalfill')).toMatchObject({ tone: 'blue' })
-  const g = rows(undefined, { goals: [{ slug: 'big', done: 10, total: 12, step: 'Ship' }] })
-  expect(g[2]).toContain('Goal big 11/12  Ship')
-  expect(rows(undefined, { goals: [{ slug: 'big', done: 12, total: 12, step: 'done' }] })[2]).toContain('12/12  done')
-  // The row's own number wins over done+1; a BLOCKED row says so.
-  expect(rows(undefined, { goals: [{ slug: 'v2', done: 4, total: 10, step: 'Share the strip', phase: '3', blocked: true }] })[2])
-    .toContain('3/10 BLOCKED  Share the strip')
-  // A long step is cut to 40 characters so the row stays on screen.
-  const long = rows(undefined, { goals: [{ slug: 'v2', done: 9, total: 11, step: 'Evals, validate, release + Goals clean-up button (DEC-20)' }] })[2]
-  expect(long.endsWith('10/11  Evals, validate, release + Goals clea...')).toBe(true)
+// 0.52 Branch row: the full branch is never cut; cache clock; memory and C/D free space with D10 levels.
+const BOX = { branch: 'claude/personal-0-52-049f0d-a-very-long-topic-branch-name', defaultBranch: 'main', mem: '39/63G', memPct: 62,
+  disks: [{ name: 'C:', freeGB: 3.1 }, { name: 'D:', freeGB: 10.4 }] }
+test('Branch row: full branch kept, from-branch, cache, clock, memory and disks (wide); narrow keeps branch, cache and clock', () => {
+  const step = { cacheHitPct: 92, tMs: NOW - 16 * 60000 }
+  const w = layout(state(5, 72), o({ status: BOX, step }))!
+  expect(rowText(w[1]).slice(1)).toBe('Branch   claude/personal-0-52-049f0d-a-very-long-topic-branch-name from main  cache 92%  warm 44m  mem 39/63G  C: 3.1G  D: 10.4G')
+  expect(w[1].spans.find(x => x.t === BOX.branch)).toMatchObject({ keep: true, b: true })
+  const n = layout(state(5, 72), o({ status: BOX, step, bodyColumns: 90 }))!
+  expect(rowText(n[1]).slice(1)).toBe('Branch   claude/personal-0-52-049f0d-a-very-long-topic-branch-name from main  cache 92%  warm 44m')
+  expect(rowText(layout(state(5, 72), o({ status: BOX, step: { cacheHitPct: 92, tMs: NOW - 61 * 60000 } }))![1])).toContain('  cache 92%  cold')
 })
 
-test('band shows first bound goal with +N more', () => {
-  const g = [{ slug: 'g1', done: 1, total: 4, step: 'B' }, { slug: 'g2', done: 0, total: 2, step: 'X' }]
-  const r = rows(undefined, { goals: g })[2]
-  expect(r).toContain('Goal g1 2/4  B')
-  expect(r.endsWith('  +1 more')).toBe(true)
-  expect(rows(undefined, { goals: [g[0]] })[2]).not.toContain('more')
-  const both = rows(undefined, { tasks: TASKS, goals: g }) // Tasks fill Now: Goal and its +N ride the cwd row
-  expect(both[1].endsWith('Goal g1 2/4  B  +1 more')).toBe(true)
+test('Branch row colors: clock amber at 10 min left; memory amber 85% red 95%; disk red < 1 GB, amber < 2 GB or after a 1 GB drop', () => {
+  const at = (x: Partial<RenderOpts>, t: string) => layout(state(5, 72), o(x))![1].spans.find(s => s.t.includes(t))
+  expect(at({ status: BOX, step: { tMs: NOW - 50 * 60000 } }, 'warm')).toMatchObject({ t: '  warm 10m', tone: 'warn' })
+  expect(at({ status: BOX, step: { tMs: NOW - 20 * 60000 } }, 'warm')!.tone).toBeUndefined()
+  expect(at({ status: { ...BOX, memPct: 86 } }, '39/63G')!.tone).toBe('warn')
+  expect(at({ status: { ...BOX, memPct: 96 } }, '39/63G')!.tone).toBe('bad')
+  expect(at({ status: BOX }, '39/63G')!.tone).toBeUndefined()
+  const disk = (d: any, t: string) => at({ status: { ...BOX, disks: [d] } }, t)!.tone
+  expect(disk({ name: 'C:', freeGB: 0.8 }, 'C: 0.8G')).toBe('bad')
+  expect(disk({ name: 'C:', freeGB: 1.5 }, 'C: 1.5G')).toBe('warn')
+  expect(disk({ name: 'C:', freeGB: 5, dropGB: 1.2 }, 'C: 5.0G')).toBe('warn')
+  expect(disk({ name: 'C:', freeGB: 5 }, 'C: 5.0G')).toBeUndefined()
 })
 
-test('nothing bound -> Goal: none; unknown goals -> no goal text', () => {
-  expect(rows(undefined, { goals: [] })[2]).toBe('Now      idle  | Goal: none')
-  expect(rows(undefined, {})[2]).toBe('Now      idle')
-  expect(rows(undefined, { tasks: TASKS, goals: [] })[1].endsWith('  | Goal: none')).toBe(true)
+test('Keep warm slot: only at 10 min or less of cache left and 100K+ context', () => {
+  const big = { ...state(5, 72), ctxTok: 150000 }
+  const after = (s: any, ago: number) => layout(s, o({ status: BOX, step: { tMs: NOW - ago * 60000 } }))![1].after
+  expect(after(big, 52)).toBe('keepwarm')
+  expect(after(big, 30)).toBeUndefined() // 30 min left
+  expect(after(big, 61)).toBeUndefined() // already cold: nothing to keep
+  expect(after(state(5, 72), 52)).toBeUndefined() // 50K context: a rebuild is cheap
 })
 
-test('all-done bound goal shows phase M of M (100%): done', () => {
-  expect(rows(undefined, { goals: [{ slug: 'g1', done: 4, total: 4, step: 'done' }] })[2]).toContain('Goal g1 4/4  done')
-})
-
-test('garbage goals input never renders NaN or throws; unreadable (total 0) shows dim text', () => {
-  const bad: any[] = [null, undefined, { slug: 'x' }, { slug: 'x', done: 'a', total: 3 }, { slug: 'x', done: NaN, total: 3 }]
-  expect(rows(undefined, { goals: bad })[2]).toBe('Now      idle  | Goal: none')
-  expect(rows(undefined, { goals: 'oops' as any })[2]).toBe('Now      idle')
-  const mixed = rows(undefined, { goals: [null as any, { slug: 'g1', done: 1, total: 4, step: 'B' }] })[2]
-  expect(mixed).toContain('Goal g1 2/4  B')
-  expect(mixed).not.toContain('more')
-  const u = layout(undefined, o({ goals: [{ slug: 'bad', done: 0, total: 0, step: 'unreadable' }, { slug: 'g2', done: 0, total: 2, step: 'X' }] }))!
-  expect(rowText(u[2])).toContain('Goal bad unreadable  +1 more')
-  expect(rowText(u[2])).not.toContain('NaN')
-})
-
-test('Tasks on the Now row; with a goal too, Goal moves to the cwd row end (Now row if cwd hidden)', () => {
-  const t = rows(undefined, { now: 'Running Bash (npm test)', tasks: TASKS })
-  expect(t[2]).toBe('Now      Running Bash (npm test)  | Tasks [###.......] 1/3: Implement')
-  expect(t.join('\n')).not.toMatch(/goal/i)
-  const goal = [{ slug: 'ping-hud', done: 3, total: 7, step: 'Data layer' }]
-  const both = rows(undefined, { tasks: TASKS, goals: goal })
-  expect(both[1].endsWith('  | Goal ping-hud 4/7  Data layer')).toBe(true)
-  expect(both[2]).toBe('Now      idle  | Tasks [###.......] 1/3: Implement')
-  const compact = rows(undefined, { tasks: TASKS, goals: goal, mode: 'compact' })
-  expect(compact[0]).toBe('Now      idle  | Tasks [###.......] 1/3: Implement  | Goal ping-hud 4/7  Data layer')
-  expect(rows(undefined, { tasks: [] })[2]).toBe('Now      idle')
+test('Run row: one plain sentence while a run is live; a needs-you sentence is bold amber and adds the choices row', () => {
+  const r = layout(state(5, 72), o({ run: { text: 'Big run invoice fixes: step 2 of 5 running, checked 3m ago.' } }))!
+  expect(r.map(x => x.key)).toEqual(['model', 'cwd', 'run', 'forecast'])
+  expect(rowText(r[2]).slice(1)).toBe('Run      Big run invoice fixes: step 2 of 5 running, checked 3m ago.')
+  const needs = layout(state(5, 72), o({ run: { text: 'The mail cap is reached. Raise it or skip that task?', needs: true, choices: true } }))!
+  expect(needs.map(x => x.key)).toEqual(['model', 'cwd', 'run', 'choices', 'forecast'])
+  expect(needs[2].spans.find(x => x.t.startsWith('Needs you:'))).toMatchObject({ t: 'Needs you: The mail cap is reached. Raise it or skip that task?', tone: 'warn', b: true })
+  const away = layout(state(5, 72), o({ run: { text: 'Big run x: step 4 of 5 running, checked 1m ago.', away: 'While you were away (2h05): 2 steps finished.' } }))!
+  expect(rowText(away[2]).slice(1)).toBe('Run      While you were away (2h05): 2 steps finished. Big run x: step 4 of 5 running, checked 1m ago.')
+  expect(rows(state(5, 72)).join('\n')).not.toMatch(/Now|Goal/)
 })
 
 test('no codex text anywhere on the band', () => {
@@ -226,5 +213,5 @@ test('ctx unmeasured: -- and no growth; Forecast never mentions ctx', () => {
   const s = { ...state(5, 72), ctxPct: undefined, ctxSpark: [] }
   const r = layout(s, o())!
   expect(rowText(r[0])).toContain('  | ctx   --  | 5h')
-  expect(rowText(r[3])).not.toContain('ctx')
+  expect(rowText(r[2])).not.toContain('ctx')
 })

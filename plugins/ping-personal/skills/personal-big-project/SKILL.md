@@ -2,7 +2,7 @@
 name: personal-big-project
 model: inherit
 disable-model-invocation: false
-argument-hint: "start <requirement.md> | resume|status|stop|retro <state-dir> | improve"
+argument-hint: "start <requirement.md> | resume|status|stop|retro <state-dir> | answer <state-dir> <verb> [args] | improve"
 description: Hands a large multi-stage engineering goal to this Opus session to run unattended for hours or days (Friday night to Monday) - plan, test first, build, install, verify, commit - with a phone report every 15 or 30 minutes and self-imposed limits on quota, context, disk and side effects. Every run ends with a process retro that feeds the next version of the skill. Use when the user types or names /personal-big-project in their request to start, resume, check, stop or retro such a run, or to improve the skill from past retros.
 ---
 
@@ -84,7 +84,9 @@ its own.
     folder, opened from there), and it saves one screenshot per chart. A fresh reviewer reads the
     screenshots for: labels that do not overlap, a scale that spreads the points, distinct series
     colors, and every score header saying which end is best. Pre-flight check 16 proves Playwright runs.
-    Mark such a task `"ui": true` in its stage spec. check_run's ui-browser check fails the run when a
+    Mark such a task `"ui": true` in its stage spec. `run_state.py record result` marks a passed UI task
+    failed when `proof/<task id>/` holds no PNG or trace zip, so the proof blocks done instead of only grading it.
+    check_run's ui-browser check fails the run when a
     UI task's check never launches Chromium, or the run changed a page and no task is a UI task.
     The check also saves its proof in the state folder at `proof/<task id>/`: a PNG screenshot
     (`page.screenshot`) or a Playwright trace zip (`context.tracing.stop`). Example: `proof/T3/grid.png`.
@@ -102,8 +104,11 @@ its own.
 16. **No task or run grades itself.** A task never edits the check, limit or list that grades it (a size
     limit, a frozen case list, an expected count), unless its plan section says it writes that check.
     Every stage brief carries this rule, and the verifier diffs the check's files against `baseCommit`
-    before it runs them; an edit fails the task as `CHECK EDITED: <file>`, unless a `log/decisions.md` row
-    starts `check-signoff:` and names the file (a coordinator change a reviewer signed off; no task writes one).
+    before it runs them; an edit fails the task as `CHECK EDITED: <file>`, unless
+    `scripts/log_row.py signoff-check --file <file>` prints SIGNED. The coordinator writes that row with
+    `log_row.py signoff --file <file> --note "<what changed, which reviewer agreed>"` (no task writes one);
+    it binds the file's sha256, so any later edit of a signed file is UNSIGNED again. A check edit that hides
+    a product defect (a fixture moved away from a covering toolbar) is a relaxation and goes to the owner.
     Before launch, read every plan line that names a file a check reads against that check: a plan line once
     contradicted the grading design and a task then edited the check to satisfy it. Neither a task nor the
     coordinator picks the metric, margin or pass line that decides "done": the user sets each at the door,
@@ -190,7 +195,8 @@ final review and check_run all diff against them. Done when each row has a value
 | Scope fences | files never to touch; what counts as shipped code; protected branches |
 | Side-effect caps | {"mail": 300, "push": 20}; push target branch; no deploys. Give headroom: about 2x the plan's expected count, mail at least 300, so a retry or a re-run does not hit the cap |
 | Resources | exclusive resources; disks to watch with minimum free GB |
-| Budget | weekly % at which to stop starting new stages |
+| Budget | weekly % at which to stop starting new stages (`weeklyCap`) |
+| Days off | `holidays` in inputs.json: company holidays before the weekly reset, asked now ("any days off before the reset?"). Default: Mon-Fri are workdays, no holidays. `workdayPct` (default 15): weekly % one of the owner's workdays needs |
 | Effort | `effort` (workers) and `reviewEffort` (critic-judge seats, code review) in inputs.json, asked now. Example: low, medium for review. A saved memory may already answer it (pre-flight check 15) |
 | Project steps | `projectSteps` in inputs.json: steps this run adds to every tick, each with its condition. Example: ["After s1-plan has a RESULT, run personal-critic-judge on plan.md", "Post every report to Slack channel id C0123"] |
 | Approved baseline changes | `baselineChangesApproved` in inputs.json: baselined files the plan must change, approved now. Example: ["web/MasterInclude.asp"] |
@@ -283,7 +289,14 @@ The plan writes each stage as a `## Stage <name>` heading with the table
 writes the stage spec and copies the task sections into plan.md and the rows into tasks.csv, the
 same way every time (a past coordinator wrote this generator mid-run). Never join several check
 commands by hand with `;` or `&&`: give `check` as a list, and generate.py runs them through
-`scripts/run_check.py`, which reports which one failed. A RED task (its test must fail until the
+`scripts/run_check.py`, which reports which one failed. Before each stage launches, `scripts/dry_run_checks.py` runs every check
+once in a clean shell: a check may fail because its task is not built, but a missing command, file or argument,
+or a NOT-RUN line, is a broken check, fixed before launch. A check must pass with only its own task and the
+tasks before it. Every brief carries the process hygiene rules (no search from a drive root, one scratch folder
+`<state-dir>/scratch`, no git stash or index write outside a committing task; generate.py refuses a brief that
+breaks the first or last), and a review step reads at most 12 images, using a shared frame sheet in
+`<state-dir>/evidence/` made once by an earlier task. A `"blind": true` review step gets no status file, plan or
+other review in its brief. A RED task (its test must fail until the
 code exists) sets `"expect": "fail"`: run_check.py passes it only when the test file exists and
 every command fails. A task that only reviews or gathers evidence sets `"ui": false`. A task that answers a review step's
 findings checks with `scripts/check_answers.py --review reviews/<id>.md --answers <file>`: every open finding
@@ -359,11 +372,16 @@ and the same closing actions:
 
 - no new item has passed across 2 stage attempts in a row (more retries only burn tokens);
 - weekly quota reaches the budget cap (the running stage finishes first);
+- the quota pace: weekly quota left no longer covers the owner's workdays before the reset (workdays left x
+  `workdayPct`; weekends and `holidays` spend freely). The running stage finishes first, then STOP `quota-pace`;
 - the critic gate votes stop;
 - free disk falls below the minimum.
 
-Cost: every tick re-estimates the whole run against the owner's accepted GOAL-BRIEF.md range, from the
-first stage spec on, and phones at 1.5x. Launch gate: a stage starts under 60% of the 5-hour window, or
+Budget is workday pacing, never cost against the estimate: estimates run low, and a run 5x over its
+estimate is fine while the owner's workdays stay covered. Every tick compares weekly quota left with what their
+workdays before the weekly reset need (`next` output "pace"); when the spare drops under one workday it
+phones once and puts the question on the band (needsOwner). The cost re-estimate against GOAL-BRIEF.md stays
+in reports and on the band, and never phones. Launch gate: a stage starts under 60% of the 5-hour window, or
 higher once a finished stage measured points per million tokens and the stage's `estimateTokens` fits
 under 90%. The meter comes from the live-usage file (`next --usage`), never from typed numbers.
 
@@ -380,6 +398,11 @@ keep running.
 - **status `<state-dir>`:** answer from `run_state.py status`, the newest report and STATUS.md; do
   not dispatch agents. When the user asks what is built so far, add `git diff --stat <baseCommit>...HEAD`
   and one plain line per page, script or table the run created, with its path.
+- **answer `<state-dir> <verb> [args]`:** The owner clicked a needs-you button on the ping-hud Run row (it
+  fills this command; they pressed Enter). Log their answer with `log_row.py owner --class answer`, then do the
+  verb: `keep-going` (nothing else), `stop-run` (the stop mode below), `skip-task <id>` (`run_state.py record
+  defer <id> owner "skipped by the owner"`), `raise-cap <kind> <n>` (`log_row.py raise-cap --kind <kind>
+  --to <n> --note "band answer"`). Last, `run_state.py record answered`, which clears the band question.
 - **stop `<state-dir>`:** TaskStop the running stage, `run_state.py record close owner-stop`, write
   OWNER-REPORT.md and RETRO.md, delete the tick.
 - **retro `<state-dir>`:** The owner is back. If the closing ask got no score, ask it now (a score row,

@@ -38,9 +38,16 @@ def spec(state, name, ids):
     json.dump({"steps": [{"id": i} for i in ids]}, open(os.path.join(state, "stages", name + ".json"), "w"))
 
 
-def nxt(state, five=10, week=20, ctx=10, now=NOW, reset=RESET):
+def nxt(state, five=10, week=20, ctx=10, now=NOW, reset=RESET, week_reset=None):
+    extra = ["--week-reset", week_reset] if week_reset else []
     return run(state, "next", "--five", str(five), "--week", str(week), "--reset", reset, "--ctx", str(ctx),
-               "--now", now, "--journals", os.path.join(state, "wf"), "--no-box")
+               "--now", now, "--journals", os.path.join(state, "wf"), "--no-box", *extra)
+
+
+def fails(state, *args):
+    r = subprocess.run([sys.executable, RS, *args, "--state-dir", state], capture_output=True, text=True)
+    assert r.returncode != 0, r.stdout
+    return r.stdout + r.stderr
 
 
 def journal(state, run_id, status="completed", results=None, stopped_by=None, tokens=None):
@@ -458,15 +465,15 @@ def main():
         assert (r["action"], r["stage"]) == ("LAUNCH", "s0-harden"), r
         dup = subprocess.run([sys.executable, RS, "record", "add-stage", "s1", "--state-dir", s], capture_output=True, text=True)
         assert dup.returncode != 0
-        # cost: stage estimates scale the open stages; one warning at 1.5x, the next only at +0.5
+        # cost: stage estimates scale the open stages; the ratio is shown, never phoned
         s = new_state("s1,s2,s3")
         for n in ("s1", "s2", "s3"):
             json.dump({"steps": [{"id": n + "T"}], "estimateTokens": 1000}, open(os.path.join(s, "stages", n + ".json"), "w"))
         run(s, "record", "launch", "s1", "wf_c1")
         run(s, "record", "result", "s1", "--journal", journal(s, "wf_c1", "completed", {"s1T": res(passed=True)}, tokens=2000))
         c = nxt(s)["cost"]
-        assert (c["spent"], c["projected"], c["estimate"], c["ratio"], c["warn"]) == (2000, 6000, 3000, 2.0, True), c
-        assert nxt(s)["cost"]["warn"] is False  # warned once at 2.0; the next warning needs 2.5
+        assert (c["spent"], c["projected"], c["estimate"], c["ratio"]) == (2000, 6000, 3000, 2.0), c
+        assert "warn" not in c  # the cost ratio never phones the owner; the quota pace does
         assert run(s, "status")["stages"][0]["name"] == "s1"
         # cost without stage estimates: GOAL-BRIEF.md midpoint; under 1.5x no warning
         s = new_state("s1,s2")
@@ -475,7 +482,7 @@ def main():
         run(s, "record", "launch", "s1", "wf_c2")
         run(s, "record", "result", "s1", "--journal", journal(s, "wf_c2", "completed", {"T1": res(passed=True)}, tokens=1500))
         c = nxt(s)["cost"]
-        assert (c["projected"], c["estimate"], c["ratio"], c["warn"]) == (3000, 3000, 1.0, False), c
+        assert (c["projected"], c["estimate"], c["ratio"]) == (3000, 3000, 1.0), c
         assert nxt(new_state())["cost"] is None  # nothing finished yet
         #   the accepted GOAL-BRIEF.md range is the yardstick even with stage estimates, and the re-estimate
         #   starts before any stage finishes (the sum of specs written so far once hid a 5.8x overrun)
@@ -484,7 +491,7 @@ def main():
             json.dump({"steps": [{"id": n + "T"}], "estimateTokens": 2000}, open(os.path.join(s, "stages", n + ".json"), "w"))
         open(os.path.join(s, "GOAL-BRIEF.md"), "w").write("Cost estimate: 2K-4K\n")
         c = nxt(s)["cost"]
-        assert (c["projected"], c["estimate"], c["ratio"], c["warn"]) == (6000, 3000, 2.0, True), c
+        assert (c["projected"], c["estimate"], c["ratio"]) == (6000, 3000, 2.0), c
         # refresh: every next rebuilds the task table and TIMELINE.md, whatever the action
         s = new_state("s1")
         assert nxt(s)["refresh"].startswith("skipped"), "no tasks.csv yet"
@@ -505,6 +512,93 @@ def main():
         r = nxt(s)
         assert r["action"] == "RESUME" and r["archived"] and os.path.exists(r["archived"]), r
         assert json.load(open(r["archived"]))["totalTokens"] == 5
+        # 0.52 quota pace: weekly quota left must cover the workdays left before the weekly reset.
+        #   Sat 11-28 10:00 ET, reset Thu 12-03 04:00 ET: Mon, Tue, Wed are left (Thu 09:00 is after the reset).
+        sat, mon, wreset = "2026-11-28T15:00:00Z", "2026-11-30T15:00:00Z", "2026-12-03T09:00:00Z"
+        s = new_state("s1,s2", workdayPct=15)
+        p = nxt(s, week=50, now=sat, reset="2026-11-28T18:00:00Z", week_reset=wreset)
+        assert p["action"] == "LAUNCH" and p["pace"]["workdaysLeft"] == 3 and p["pace"]["reserve"] == 45, p
+        assert p["pace"]["warn"] is True and p["pace"]["stop"] is False, p  # 5 spare is under one workday (15)
+        st = json.load(open(os.path.join(s, "run-state.json")))
+        assert st["needsOwner"]["choices"][0]["verb"] == "keep-going" and "workdays" in st["needsOwner"]["say"], st
+        assert nxt(s, week=50, now=sat, reset="2026-11-28T18:00:00Z", week_reset=wreset)["pace"]["warn"] is False  # once per reset
+        s = new_state("s1,s2", workdayPct=15)
+        p = nxt(s, week=56, now=sat, reset="2026-11-28T18:00:00Z", week_reset=wreset)
+        assert (p["action"], p["reason"]) == ("STOP", "quota-pace"), p  # 44 left, 45 needed by the workdays
+        s = new_state("s1,s2", workdayPct=15, holidays=["2026-12-01"])
+        p = nxt(s, week=56, now=sat, reset="2026-11-28T18:00:00Z", week_reset=wreset)
+        assert p["action"] == "LAUNCH" and p["pace"]["workdaysLeft"] == 2, p  # a named holiday spends freely
+        s = new_state("s1,s2", workdayPct=15)
+        assert nxt(s, week=10, now=mon, reset="2026-11-30T18:00:00Z", week_reset=wreset)["pace"]["workdaysLeft"] == 3  # today counts
+        s = new_state("s1,s2")
+        assert nxt(s, week=10, now=sat, reset="2026-11-28T18:00:00Z", week_reset=wreset)["pace"]["reserve"] == 45  # default 15 per workday
+        assert nxt(s)["pace"] is None  # no weekly reset known: no pace
+        #   a running stage finishes before the pace stop
+        s = new_state("s1,s2", workdayPct=15)
+        spec(s, "s1", ["T1"])
+        run(s, "record", "launch", "s1", "wf_pace1")
+        journal(s, "wf_pace1", "running")
+        p = nxt(s, week=56, now=sat, reset="2026-11-28T18:00:00Z", week_reset=wreset)
+        assert p["action"] == "WAIT" and "pace" in p["reason"], p
+        # 0.52 heartbeat for the band: every next writes lastTickAt
+        s = new_state()
+        nxt(s)
+        assert json.load(open(os.path.join(s, "run-state.json")))["lastTickAt"] == NOW
+        # 0.52 needs-owner: a plain sentence plus typed choices from a fixed verb list; answered clears it
+        s = new_state()
+        run(s, "record", "needs-owner", "--say", "The mail cap is reached. Raise it or skip that task?",
+            "--choice", "raise-cap mail 10", "--choice", "skip-task T4")
+        no = json.load(open(os.path.join(s, "run-state.json")))["needsOwner"]
+        assert no["choices"] == [{"verb": "raise-cap", "args": ["mail", "10"]}, {"verb": "skip-task", "args": ["T4"]}], no
+        assert "unknown verb" in fails(s, "record", "needs-owner", "--say", "Delete it?", "--choice", "rm-rf all")
+        assert "argument" in fails(s, "record", "needs-owner", "--say", "Go?", "--choice", "skip-task T4;calc")
+        assert "takes 2" in fails(s, "record", "needs-owner", "--say", "Go?", "--choice", "raise-cap mail")
+        assert "plain words" in fails(s, "record", "needs-owner", "--say", "Task T41 failed at commit 4b8d3b26c1", "--choice", "keep-going")
+        run(s, "record", "answered")
+        assert json.load(open(os.path.join(s, "run-state.json")))["needsOwner"] is None
+        # RETRO #2: defer marks every stage that holds the task id
+        s = new_state("s1,s2")
+        spec(s, "s1", ["T1", "T9"])
+        spec(s, "s2", ["T9"])
+        launch_and_result(s, "s1", "wf_d1", {"T1": res(passed=True), "T9": res()})
+        launch_and_result(s, "s2", "wf_d2", {"T9": res()})
+        run(s, "record", "defer", "T9", "owner", "skip")
+        assert [x["status"] for x in run(s, "status")["stages"]] == ["done", "done"]
+        # RETRO #2: a critic override resets the no-progress counter
+        s = new_state("s1")
+        spec(s, "s1", ["T1"])
+        launch_and_result(s, "s1", "wf_o1", {"T1": res()}, stopped_by="critic-gate")
+        launch_and_result(s, "s1", "wf_o2", {"T1": res()}, stopped_by="critic-gate")
+        os.makedirs(os.path.join(s, "log"), exist_ok=True)
+        open(os.path.join(s, "log", "decisions.md"), "w").write("| When | Decision | Options | Why | Cost |\n|---|---|---|---|---|\n| Sat 10-17 01:00 | override: s1 harness bug fixed | 2 votes | x | 0 |\n")
+        run(s, "record", "override", "s1")
+        assert json.load(open(os.path.join(s, "run-state.json")))["noProgress"] == 0
+        assert nxt(s)["action"] == "RETRY"
+        # RETRO #2: a stage that deferred every task and passed none does not launch the next one
+        s = new_state("s1,s2")
+        spec(s, "s1", ["T1", "T2"])
+        launch_and_result(s, "s1", "wf_ad1", {"T1": res(deferred=True, by="agent"), "T2": res(deferred=True, by="agent")})
+        r = nxt(s)
+        assert (r["action"], r["reason"]) == ("STOP", "no-progress"), r
+        # RETRO #2: the plan stop rule (round-verdict.json) holds the final stage back
+        s = new_state("s1,s2")
+        spec(s, "s1", ["T1"])
+        json.dump({"steps": [{"id": "T2"}], "finalReview": True}, open(os.path.join(s, "stages", "s2.json"), "w"))
+        launch_and_result(s, "s1", "wf_rv1", {"T1": res(passed=True)})
+        json.dump({"anotherRound": True}, open(os.path.join(s, "round-verdict.json"), "w"))
+        r = nxt(s)
+        assert r["action"] == "WAIT" and "another round" in r["reason"], r
+        json.dump({"anotherRound": False}, open(os.path.join(s, "round-verdict.json"), "w"))
+        assert nxt(s)["action"] == "LAUNCH"
+        # 0.52: a UI task passes only with browser proof (a PNG or a trace zip in proof/<id>/)
+        s = new_state("s1")
+        json.dump({"steps": [{"id": "T1", "ui": True}, {"id": "T2", "ui": True}]}, open(os.path.join(s, "stages", "s1.json"), "w"))
+        os.makedirs(os.path.join(s, "proof", "T2"))
+        open(os.path.join(s, "proof", "T2", "grid.png"), "wb").write(b"\x89PNG\r\n")
+        launch_and_result(s, "s1", "wf_ui1", {"T1": res(passed=True), "T2": res(passed=True)})
+        st = json.load(open(os.path.join(s, "run-state.json")))
+        t = st["stages"][0]["tasks"]
+        assert t["T1"]["outcome"] == "failed" and "browser proof" in t["T1"]["reason"] and t["T2"]["outcome"] == "passed", t
         print("RUN STATE TEST PASS")
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

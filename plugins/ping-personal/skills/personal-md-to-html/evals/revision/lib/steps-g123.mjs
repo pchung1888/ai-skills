@@ -194,7 +194,7 @@ register("postit", 2, async (ctx) => {
   await page.waitForSelector(NOTE + ":not(:has(textarea))", { timeout: 3000 });
   if (!(await page.locator(NOTE).first().innerText()).includes(TEXT2)) throw new Error("edited text not shown");
   // Hide: only the pin shows
-  await noteBtn(page, "Hide").click();
+  await noteBtn(page, /^Hide( note #\d+)?$/).click();
   await page.waitForTimeout(400);
   const visibleNotes = await page.locator(NOTE).evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().width > 0 && getComputedStyle(e).visibility !== "hidden" && getComputedStyle(e).display !== "none").length);
   if (visibleNotes !== 0) throw new Error("after Hide " + visibleNotes + " .rev-note still visible");

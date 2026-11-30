@@ -160,6 +160,23 @@ def main():
         body = open(saved).read()
         assert body.startswith("# Report ") and "23:52" not in body and "grid page" in body, body
         assert re.match(r"\d{4}-\d\d-\d\d-\d{4}\.md$", os.path.basename(saved)), saved
+
+        # 0.52 hash sign-off: a check-signoff row binds the file's sha256, so any later edit is UNSIGNED again.
+        chk = os.path.join(tmp, "check_grid.py")  # repoPath ".." puts the repo root at tmp
+        with open(chk, "w") as f:
+            f.write("assert True\n")
+        assert log_row(state, "signoff-check", "--file", "check_grid.py").returncode == 1  # no row yet
+        r = log_row(state, "signoff", "--file", "check_grid.py", "--note", "fixture moved; reviewer rhea agreed")
+        assert r.returncode == 0, r.stdout
+        row = statefiles.table_rows(os.path.join(state, "log", "decisions.md"))[-1]
+        assert re.fullmatch(r"check-signoff: check_grid\.py sha256:[0-9a-f]{64}", row[1]), row
+        r = log_row(state, "signoff-check", "--file", "check_grid.py")
+        assert r.returncode == 0 and r.stdout.strip() == "SIGNED check_grid.py", r.stdout
+        with open(chk, "a") as f:
+            f.write("assert 1\n")
+        r = log_row(state, "signoff-check", "--file", "check_grid.py")
+        assert r.returncode == 1 and r.stdout.startswith("UNSIGNED"), r.stdout
+        assert log_row(state, "signoff", "--file", "nope.py", "--note", "x").returncode == 2
         print("LOG ROW TEST PASS")
     finally:
         shutil.rmtree(tmp)

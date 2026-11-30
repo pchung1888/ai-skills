@@ -1,0 +1,224 @@
+/* Look: trail. The ideas sit along a hiking trail. On desktop the trail runs down the middle and each
+   idea's parts walk beside it on alternating sides; on narrower screens it runs down the left edge.
+   Each idea plants a numbered flag on the trail. The prediction is a trail sign; the misconception is a
+   "wrong turn" marker. Loads after tokens.css, common.css and learn.css. */
+@import url("https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&display=swap");
+
+body.look-trail {
+  --vv-bg: #f1f0ea;
+  --vv-surface: #ffffff;
+  --vv-ink: #1c2320;
+  --vv-muted: #525a55;
+  --vv-line: #cdd2ca;
+  --vv-accent: #b9400d;
+  --vv-accent-ink: #ffffff;
+  --tr-path: #ddd7c7;
+  --tr-dash: #f8f6f0;
+  --tr-sign: #2f4a3a;
+  --tr-sign-ink: #f4f1e8;
+  --vv-accent-soft: color-mix(in srgb, var(--vv-accent) 12%, var(--vv-surface));
+  --vv-ink-2: color-mix(in srgb, var(--vv-ink) 60%, var(--vv-surface));
+  --vv-ink-3: color-mix(in srgb, var(--vv-ink) 32%, var(--vv-surface));
+  --vv-ink-4: color-mix(in srgb, var(--vv-ink) 7%, var(--vv-surface));
+  --vv-font-display: "Sora", "Segoe UI", system-ui, sans-serif;
+  --vv-font-body: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --tr-x: 44px;      /* trail center from the section's left edge */
+  --tr-gut: 112px;   /* content starts here */
+  font-size: 17px;
+  overflow-x: clip;
+}
+@media (prefers-color-scheme: dark) {
+  /* Dark: the trail at dusk. Forest-black ground, pale path, a brighter orange flag. */
+  body.look-trail {
+    --vv-bg: #111613;
+    --vv-surface: #19201c;
+    --vv-ink: #e9ede6;
+    --vv-muted: #a3ada6;
+    --vv-line: #2f3a33;
+    --vv-accent: #ff8a50;
+    --vv-accent-ink: #111613;
+    --tr-path: #2e3830;
+    --tr-dash: #556157;
+    --tr-sign: #c9dccd;
+    --tr-sign-ink: #111613;
+  }
+}
+
+.look-trail ::selection { background: var(--vv-accent-soft); color: var(--vv-ink); }
+.look-trail :focus-visible { outline: 2px solid var(--vv-accent); outline-offset: 2px; }
+/* Reset the neutral frame from learn.css that this look replaces. Later rules set the look's own. */
+.look-trail .vv-learn { border-top: 0; }
+.look-trail .vv-predict, .look-trail .vv-myth { border: 0; border-radius: 0; background: none; margin: 0; }
+.look-trail .vv-probe, .look-trail .vv-check, .look-trail .vv-ask { margin: 0; }
+.look-trail .vv-learn .vv-fig { margin-top: 0; margin-bottom: 0; }
+.look-trail .vv-hero, .look-trail .vv-toc, .look-trail .vv-sec { max-width: 1120px; margin-inline: auto; padding-inline: 20px; box-sizing: border-box; }
+
+/* Hero: the trailhead. */
+.look-trail .vv-kicker { display: none; }
+.look-trail .vv-hero { padding-top: 56px; padding-left: calc(20px + var(--tr-gut)); }
+.look-trail .vv-hero h1 { font: 700 clamp(2.2rem, 5.4vw, 4rem)/1.05 var(--vv-font-display); letter-spacing: -.03em; margin: 0 0 16px; max-width: 20ch; text-wrap: balance; }
+.look-trail .vv-dek { font-size: 1.125rem; max-width: 56ch; margin: 0; color: var(--vv-muted); }
+
+/* Contents: the route card, listing the stops. */
+.look-trail .vv-toc { padding-left: calc(20px + var(--tr-gut)); margin-top: 28px; display: grid; gap: 6px; }
+.look-trail .vv-toc a { border-bottom: 0; color: var(--vv-ink); text-decoration: none; font: 600 1rem/1.4 var(--vv-font-display); padding: 4px 0; }
+.look-trail .vv-toc a:hover { color: var(--vv-accent); }
+
+/* The trail itself: a wide pale path with a dashed center line, from the section top to its end. */
+.look-trail .vv-sec { position: relative; padding-top: 24px; padding-bottom: 72px; }
+.look-trail .vv-sec::before {
+  content: ""; position: absolute; top: 0; bottom: 24px; left: calc(20px + var(--tr-x) - 9px); width: 18px; border-radius: 9px;
+  background: linear-gradient(var(--tr-dash) 50%, transparent 50%) center / 3px 18px repeat-y, var(--tr-path);
+}
+.look-trail .vv-sec::after {
+  content: ""; position: absolute; bottom: 12px; left: calc(20px + var(--tr-x) - 14px); width: 28px; height: 28px; border-radius: 50%;
+  background: var(--vv-ink); box-shadow: 0 0 0 6px var(--vv-bg);
+}
+.look-trail .vv-sec > h2, .look-trail .vv-sec > details.lvl > summary > h2, .look-trail .vv-quiz > h2 { position: relative; margin: 32px 0 0 var(--tr-gut); font: 700 1.375rem var(--vv-font-display); }
+
+/* One stop on the trail. */
+.look-trail .vv-learn { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; margin: 64px 0 0 var(--tr-gut); }
+/* The flag: a pennant cut by clip-path, carrying the number, fixed to the pole's right side. */
+.look-trail .vv-num {
+  position: absolute; top: -6px; left: calc(var(--tr-x) - var(--tr-gut) + 2px); margin: 0;
+  width: 56px; height: 34px; padding-left: 12px; box-sizing: border-box; background: var(--vv-accent); color: var(--vv-accent-ink);
+  font: 700 1.125rem/34px var(--vv-font-display); clip-path: polygon(0 0, 100% 0, 78% 50%, 100% 100%, 0 100%);
+}
+/* Pole, and the pin where the pole meets the trail. */
+.look-trail .vv-learn::before { content: ""; position: absolute; top: -6px; left: calc(var(--tr-x) - var(--tr-gut) - 2px); width: 4px; height: 70px; background: var(--vv-ink); border-radius: 2px; }
+.look-trail .vv-learn::after { content: ""; position: absolute; top: 58px; left: calc(var(--tr-x) - var(--tr-gut) - 10px); width: 20px; height: 20px; border-radius: 50%; background: var(--vv-accent); box-shadow: 0 0 0 4px var(--vv-bg); }
+
+.look-trail .vv-key { margin: 0; font: 700 clamp(1.6rem, 3vw, 2.25rem)/1.12 var(--vv-font-display); letter-spacing: -.02em; max-width: 26ch; text-wrap: balance; }
+.look-trail .vv-idea { margin: 0; max-width: 64ch; text-wrap: pretty; }
+
+/* Prediction: a trail sign, dark green board with a post. */
+.look-trail .vv-predict { position: relative; background: var(--tr-sign); color: var(--tr-sign-ink); padding: 16px 20px; border-radius: 6px; max-width: 640px; }
+.look-trail .vv-q { margin: 0 0 10px; font: 600 1.125rem/1.35 var(--vv-font-display); }
+.look-trail .vv-predict summary { cursor: pointer; display: inline-block; list-style: none; padding: 6px 14px; border: 2px solid currentColor; border-radius: 999px; font: 700 .9375rem var(--vv-font-display); }
+.look-trail .vv-predict summary::-webkit-details-marker { display: none; }
+.look-trail .vv-predict details[open] summary { background: var(--tr-sign-ink); color: var(--tr-sign); border-color: var(--tr-sign-ink); }
+.look-trail .vv-predict details p { margin: 10px 0 0; }
+
+/* Figure: the view from this stop. */
+.look-trail .vv-fig { border: 1px solid var(--vv-line); border-radius: 8px; padding: 20px; background: var(--vv-surface); }
+.look-trail .vv-fig .vv-svg { max-width: 100%; }
+.look-trail .vv-fig figcaption { font: 400 .875rem/1.4 var(--vv-font-body); color: var(--vv-muted); }
+
+/* Misconception: a wrong-turn marker. */
+.look-trail .vv-myth { display: grid; grid-template-columns: 34px 1fr; gap: 4px 14px; padding: 14px 18px; border: 2px solid var(--vv-accent); border-radius: 8px; background: var(--vv-accent-soft); }
+.look-trail .vv-myth::before {
+  content: "X"; grid-row: 1 / span 2; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%;
+  background: var(--vv-accent); color: var(--vv-accent-ink); font: 700 1rem var(--vv-font-display);
+}
+.look-trail .vv-wrong { margin: 0; color: var(--vv-muted); text-decoration: line-through; text-decoration-color: var(--vv-accent); text-decoration-thickness: 2px; }
+.look-trail .vv-right { margin: 0; font-weight: 600; }
+/* Every line of the myth card (label, wrong, right) sits in the text column, right of the marker. */
+.look-trail .vv-myth > p { grid-column: 2; }
+
+/* Probes: two side paths off the trail. */
+.look-trail .vv-probe { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; align-items: start; }
+.look-trail .vv-probe .vv-note { padding: 12px 16px; border: 1px dashed var(--vv-ink-3); border-radius: 8px; background: var(--vv-surface); }
+.look-trail .vv-probe .vv-note-q { cursor: pointer; font: 600 1rem/1.35 var(--vv-font-display); }
+.look-trail .vv-probe .vv-note p { margin: 8px 0 0; }
+
+/* Check yourself: waypoints. */
+.look-trail .vv-check { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.look-trail .vv-check li { position: relative; padding: 4px 0 4px 28px; }
+.look-trail .vv-check li::before { content: ""; position: absolute; left: 4px; top: 10px; width: 10px; height: 10px; border: 3px solid var(--vv-accent); border-radius: 50%; }
+.look-trail .vv-check summary { cursor: pointer; font-weight: 600; }
+.look-trail .vv-check details p { margin: 6px 0 0; color: var(--vv-muted); }
+
+/* Ask box: the trail logbook. */
+.look-trail .vv-ask { display: grid; gap: 8px; padding: 16px; border: 1px solid var(--vv-line); border-radius: 8px; background: var(--vv-surface); }
+.look-trail .vv-ask label { font: 700 .9375rem var(--vv-font-display); }
+.look-trail .vv-ask textarea { box-sizing: border-box; width: 100%; min-height: 64px; padding: 10px; font: inherit; color: var(--vv-ink); background: var(--vv-bg); border: 1px solid var(--vv-line); border-radius: 6px; }
+.look-trail .vv-ask button { justify-self: start; padding: 8px 16px; border: 0; border-radius: 6px; background: var(--vv-accent); color: var(--vv-accent-ink); font: 700 .9375rem var(--vv-font-display); cursor: pointer; }
+.look-trail .vv-ask-status { margin: 0; font-size: .875rem; color: var(--vv-muted); }
+
+/* Phone: the trail moves close to the edge. */
+@media (max-width: 600px) {
+  body.look-trail { --tr-x: 18px; --tr-gut: 58px; }
+  .look-trail .vv-num { width: 32px; padding-left: 8px; }
+  .look-trail .vv-hero, .look-trail .vv-toc, .look-trail .vv-sec { padding-inline: 12px; }
+  .look-trail .vv-hero, .look-trail .vv-toc { padding-left: calc(12px + var(--tr-gut)); }
+  .look-trail .vv-sec::before { left: calc(12px + var(--tr-x) - 7px); width: 14px; }
+  .look-trail .vv-sec::after { left: calc(12px + var(--tr-x) - 12px); width: 24px; height: 24px; }
+}
+
+
+/* Desktop: the trail runs down the middle. Each stop plants its flag on the trail; the figure spans
+   across it like a view from the stop, and the rest of the idea walks beside the path on alternating
+   sides: odd stops keep the prediction, headline, reading text and myth on the left and the probes,
+   checks and logbook on the right; even stops swap sides. */
+@media (min-width: 1000px) {
+  .look-trail .vv-hero, .look-trail .vv-toc { padding-left: 20px; }
+  .look-trail .vv-sec::before { left: calc(50% - 9px); }
+  .look-trail .vv-sec::after { left: calc(50% - 14px); }
+  .look-trail .vv-sec > h2, .look-trail .vv-sec > details.lvl > summary > h2, .look-trail .vv-quiz > h2 { margin: 32px auto 0; width: fit-content; padding: 8px 16px; background: var(--vv-bg); text-align: center; }
+  .look-trail .rv-verdict { position: relative; }
+  .look-trail .vv-learn {
+    margin: 104px 0 0; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); column-gap: 0; row-gap: 22px;
+    grid-template-areas: "pred . ." "fig fig fig" "alt alt alt" "key . brk" "idea . why" "myth . chk" ". . ask";
+  }
+  .look-trail .vv-learn:nth-of-type(even) { grid-template-areas: ". . pred" "fig fig fig" "alt alt alt" "brk . key" "why . idea" "chk . myth" "ask . ."; }
+  .look-trail .vv-num { top: -46px; left: calc(50% + 2px); }
+  .look-trail .vv-learn::before { top: -46px; left: calc(50% - 2px); }
+  .look-trail .vv-learn::after { top: 18px; left: calc(50% - 10px); }
+  .look-trail .vv-predict { grid-area: pred; max-width: none; }
+  .look-trail .vv-fig { grid-area: fig; position: relative; }
+  .look-trail .vv-learn .vv-fig { width: auto; max-width: none; margin-left: 0; transform: none; }
+  .look-trail .vv-learn .vv-fig.vv-alt { grid-area: alt; margin-inline: 48px; }
+  .look-trail .vv-key { grid-area: key; align-self: start; }
+  .look-trail .vv-idea { grid-area: idea; align-self: start; }
+  .look-trail .vv-myth { grid-area: myth; align-self: start; }
+  .look-trail .vv-probe { display: contents; }
+  .look-trail .vv-breaks { grid-area: brk; align-self: start; }
+  .look-trail .vv-whynot { grid-area: why; align-self: start; }
+  .look-trail .vv-check { grid-area: chk; align-self: start; }
+  .look-trail .vv-ask { grid-area: ask; align-self: start; }
+}
+
+/* Diagram interior. Trail map: forest-green outlines and paths, rounded markers; the focal stop ringed in trail orange.
+   The selectors start with body.look-trail .vv-learn .vv-svg so they outrank the neutral learn.css
+   strokes. Lines keep 3:1 and labels 4.5:1 against the figure; the accent stays on the focal part. */
+body.look-trail {
+  --d-box: var(--vv-surface); --d-box-line: var(--tr-sign); --d-box-w: 1.75px; --d-rx: 8px;
+  --d-line: var(--tr-sign); --d-line-w: 2px;
+  --d-text: var(--vv-ink); --d-font: var(--vv-font-body); --d-tx-w: 500;
+  --d-note: var(--vv-muted); --d-note-font: var(--vv-font-body); --d-note-size: 12px;
+  --d-focal: var(--vv-accent-soft); --d-focal-line: var(--vv-accent); --d-focal-ink: var(--vv-ink);
+  --d-pill: var(--tr-path); --d-pill-line: var(--tr-sign);
+  --d-vn1: var(--tr-sign); --d-vn2: var(--vv-accent); --d-vn3: var(--tr-path); --d-vn-op: .22;
+  --d-ov: var(--vv-accent); --d-ov-op: .4;
+  --d-num-font: var(--vv-font-body);
+}
+body.look-trail .vv-learn .vv-svg .bx { fill: var(--d-box); stroke: var(--d-box-line); stroke-width: var(--d-box-w); stroke-linejoin: round; }
+body.look-trail .vv-learn .vv-svg rect.bx, body.look-trail .vv-learn .vv-svg rect.pill { rx: var(--d-rx); ry: var(--d-rx); }
+body.look-trail .vv-learn .vv-svg .ln { stroke: var(--d-line); stroke-width: var(--d-line-w); stroke-linecap: round; }
+body.look-trail .vv-learn .vv-svg .ln.heavy { stroke: var(--vv-ink); stroke-width: calc(var(--d-line-w) + 1px); }
+body.look-trail .vv-learn .vv-svg .hd, body.look-trail .vv-learn .vv-svg .dot { fill: var(--d-line); }
+body.look-trail .vv-learn .vv-svg .tx, body.look-trail .vv-learn .vv-svg .ot, body.look-trail .vv-learn .vv-svg text.in { fill: var(--d-text); font-family: var(--d-font); font-weight: var(--d-tx-w); }
+body.look-trail .vv-learn .vv-svg .bd { font-weight: 700; }
+body.look-trail .vv-learn .vv-svg .nt, body.look-trail .vv-learn .vv-svg .mk { fill: var(--d-note); font-family: var(--d-note-font); font-size: var(--d-note-size); }
+body.look-trail .vv-learn .vv-svg .pill { fill: var(--d-pill); stroke: var(--d-pill-line); }
+body.look-trail .vv-learn .vv-svg .vn { fill-opacity: var(--d-vn-op); stroke: var(--d-line); stroke-width: var(--d-box-w); }
+body.look-trail .vv-learn .vv-svg .vn1 { fill: var(--d-vn1); }
+body.look-trail .vv-learn .vv-svg .vn2 { fill: var(--d-vn2); }
+body.look-trail .vv-learn .vv-svg .vn3 { fill: var(--d-vn3); }
+body.look-trail .vv-learn .vv-svg .ov { fill: var(--d-ov); fill-opacity: var(--d-ov-op); }
+/* Numbers use a numeral face with lining figures, so a 0 never reads as a letter O. */
+body.look-trail .vv-learn .vv-svg .big, body.look-trail .vv-learn .vv-svg .bigc, body.look-trail .vv-learn .vv-svg .bigu,
+body.look-trail .vv-learn .vv-svg .num { font-family: var(--d-num-font); font-variant-numeric: lining-nums tabular-nums; }
+body.look-trail .vv-learn .vv-svg .big, body.look-trail .vv-learn .vv-svg .num { fill: var(--vv-ink); }
+/* The focal part. */
+body.look-trail .vv-learn .vv-svg .focal .bx { fill: var(--d-focal); stroke: var(--d-focal-line); stroke-width: calc(var(--d-box-w) + 1.25px); }
+body.look-trail .vv-learn .vv-svg .focal .tx, body.look-trail .vv-learn .vv-svg .focal text.in { fill: var(--d-focal-ink); }
+body.look-trail .vv-learn .vv-svg .focal .ot, body.look-trail .vv-learn .vv-svg .focal .lb.out { fill: var(--d-text); }
+/* A note in a focal group may sit inside the box or below it; ink reads on both the light focal fill and the figure. */
+body.look-trail .vv-learn .vv-svg .focal .nt { fill: var(--vv-ink); }
+body.look-trail .vv-learn .vv-svg .focal .dot, body.look-trail .vv-learn .vv-svg .focal .big { fill: var(--vv-accent); }
+body.look-trail .vv-learn .vv-svg .focal .pill { stroke: var(--vv-accent); stroke-width: 2px; }
+body.look-trail .vv-learn .vv-svg .lk.focal .ln, body.look-trail .vv-learn .vv-svg .lp.focal .ln { stroke: var(--vv-accent); }
+body.look-trail .vv-learn .vv-svg .lk.focal .hd, body.look-trail .vv-learn .vv-svg .lp.focal .hd { fill: var(--vv-accent); }
+/* END interior */
+

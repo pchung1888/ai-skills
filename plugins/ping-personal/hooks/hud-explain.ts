@@ -43,7 +43,7 @@ function unslopBlock(unslop?: string): string[] {
 // A pane cannot draw a scroll bar (the engine owns its window), so every ping-hud pane shows this hint and
 // the status line shows where the window sits while the person scrolls. A new pane adds its id here.
 export const SCROLL_HINT = 'Scroll: mouse wheel, or click in the pane then arrows / PgUp / PgDn / Home / End.'
-export const PANE_TITLES: Record<string, string> = { [PANE_ID]: 'Explanation', 'hud-goals': 'Goals', 'hud-agents': 'Agents' }
+export const PANE_TITLES: Record<string, string> = { [PANE_ID]: 'Explanation', 'hud-goals': 'Goals', 'hud-agents': 'Agents', 'hud-status': 'Status' }
 // Status-line text for a scroll in one of these panes: null for another plugin's pane, undefined (clear it) when all fits.
 export function paneScrollText(id: string, offset: number, bodyRows: number, contentRows: number): string | null | undefined {
   const title = PANE_TITLES[id]

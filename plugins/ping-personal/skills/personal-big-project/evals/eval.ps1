@@ -73,6 +73,10 @@ $Invariants = @(
     'scripts/timeline.py'                    # TIMELINE.md is a script output, rebuilt every tick
     'scripts/box_health.ps1'                 # the box is watched like the quota, read-only
     'A stop rule is overridden only by a vote' # the coordinator never overrides a stop rule alone
+    'never cost against the estimate'        # budget = weekly quota left vs workdays left (0.52)
+    'dry_run_checks.py'                      # every check is dry-run before its stage launches (0.52)
+    'signoff-check'                          # a check sign-off binds the file hash (0.52)
+    'answer `<state-dir> <verb> [args]`'     # the band's needs-you buttons have a mode to land in (0.52)
     'plan_to_stage.py'                       # stage specs come from the plan table, not by hand
     '"expect": "fail"'                       # RED tasks have their own check type
     'log_row.py report'                      # reports are checked and saved before they are posted
@@ -131,7 +135,7 @@ $tests = @(
     @{
         Name = 'python self-tests: run_state transitions, check_run fail-closed, retro_metrics parsing'
         Run = {
-            foreach ($t in @(@('test_run_state.py', 'RUN STATE TEST PASS'), @('test_check_run.py', 'CHECK RUN TEST PASS'), @('test_retro_metrics.py', 'RETRO METRICS TEST PASS'), @('test_log_row.py', 'LOG ROW TEST PASS'), @('test_scorecard.py', 'SCORECARD TEST PASS'), @('test_box_health.py', 'BOX HEALTH TEST PASS'), @('test_timeline.py', 'TIMELINE TEST PASS'), @('test_run_check.py', 'RUN CHECK TEST PASS'), @('test_plan_to_stage.py', 'PLAN TO STAGE TEST PASS'), @('test_check_answers.py', 'CHECK ANSWERS TEST PASS'))) {
+            foreach ($t in @(@('test_run_state.py', 'RUN STATE TEST PASS'), @('test_check_run.py', 'CHECK RUN TEST PASS'), @('test_retro_metrics.py', 'RETRO METRICS TEST PASS'), @('test_log_row.py', 'LOG ROW TEST PASS'), @('test_scorecard.py', 'SCORECARD TEST PASS'), @('test_box_health.py', 'BOX HEALTH TEST PASS'), @('test_timeline.py', 'TIMELINE TEST PASS'), @('test_run_check.py', 'RUN CHECK TEST PASS'), @('test_plan_to_stage.py', 'PLAN TO STAGE TEST PASS'), @('test_check_answers.py', 'CHECK ANSWERS TEST PASS'), @('test_dry_run_checks.py', 'DRY RUN TEST PASS'))) {
                 $out = (python (Join-Path $PSScriptRoot $t[0]) 2>&1) -join "`n"
                 if ($LASTEXITCODE -ne 0 -or $out -notmatch [regex]::Escape($t[1])) { throw "$($t[0]):`n$out" }
             }

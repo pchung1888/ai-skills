@@ -1,6 +1,6 @@
 // ping-hud render: state -> rows of styled spans (pure), then spans -> Box/Text tree.
 import { chip as chipOf, type Tone, type Chip } from './hud-rules'
-import { taskBar, type HudState, type Goal, type Status, type Step, type Task } from './hud-data'
+import { type HudState, type Status, type Step } from './hud-data'
 
 // Every non-ASCII glyph lives here as an escape, each with an ASCII twin.
 export const GLYPHS = {
@@ -15,13 +15,22 @@ export type Mode = 'on' | 'compact' | 'off' | 'mini'
 // k = stable key suffix (bars); svg = the desktop Svg is drawn right after this span.
 export type Hue = Tone | 'calm' | 'blue' | 'time'
 export type Span = { t: string; tone?: Hue; b?: boolean; d?: boolean; inv?: boolean; keep?: boolean; k?: string; svg?: boolean }
-export type Row = { key: string; spans: Span[]; svg?: string }
+// after = a slot key: register.tsx draws that element at the end of the row (the Keep warm button).
+export type Row = { key: string; spans: Span[]; svg?: string; after?: string }
+// The live big run's Run row (built by hud-run.ts): one plain sentence; needs = it waits on the owner (choices = buttons row).
+export type RunView = { text: string; needs?: boolean; choices?: boolean; away?: string }
 export type RenderOpts = {
   surface: string; bodyColumns?: number; maxRows?: number; mode?: Mode; glyphs?: GlyphSet
-  statusLinePresent?: boolean; nowMs: number; cwd?: string; now?: string; goals?: Goal[]
-  status?: Status; step?: Step; tasks?: Task[] | null
-  title?: string; buttons?: boolean // session name; buttons = add the Buttons row (drawn by register.tsx)
+  statusLinePresent?: boolean; nowMs: number; cwd?: string
+  status?: Status; step?: Step; run?: RunView
+  buttons?: boolean // add the Action row (drawn by register.tsx)
 }
+// Cache lifetime after the last model step (1 h here; usage overage drops it to 5 min, which the band cannot see).
+export const CACHE_TTL_MIN = 60
+// Keep warm shows at this many minutes left, and only when a rebuild would re-read this much context.
+export const WARM_MIN = 10, WARM_CTX_TOK = 100000
+// When rows are short, keep them in this order (the band draws the kept ones in display order).
+const KEEP_ORDER = ['mini', 'run', 'choices', 'buttons', 'forecast', 'model', 'cwd']
 
 const WIDE = 120
 
@@ -44,9 +53,6 @@ function label(t: string): Span { return { t: t.padEnd(8) + ' ', d: true, keep: 
 // Terminal number colors (ccstatusline style): green < 50, yellow 50-79, red >= 80.
 function pctTone(pct?: number): Hue | undefined { return pct === undefined || !isFinite(pct) ? undefined : pct >= 80 ? 'bad' : pct >= 50 ? 'warn' : 'ok' }
 
-// Cut to n characters with '...' so a long goal step never pushes the row off screen.
-function cut(t: string, n: number): string { return t.length > n ? t.slice(0, n - 3) + '...' : t }
-
 // Calm palette (decision 29): bars blue-gray < 60, amber 60-79, red >= 80.
 export function level(pct: number): Hue { return pct >= 80 ? 'bad' : pct >= 60 ? 'warn' : 'calm' }
 
@@ -57,13 +63,6 @@ function bar(id: string, pct: number | undefined, cells: number, g: G, tone: Hue
   const dim = tone === 'dim' || tone === 'default'
   return [{ t: '[', d: true, keep: true }, { t: g.bar.repeat(n), k: `${id}fill`, tone: dim ? undefined : tone, d: dim, keep: true },
     { t: g.empty.repeat(cells - n), k: `${id}empty`, d: true, keep: true }, { t: ']', d: true, keep: true }]
-}
-
-function shortPath(p: string): string {
-  const parts = p.split(/[\\/]+/).filter(Boolean)
-  if (parts.length <= 2) return p
-  const sep = p.includes('\\') ? '\\' : '/'
-  return `${parts[0]}${sep}...${sep}${parts[parts.length - 1]}`
 }
 
 function rate(s: HudState | undefined, kind: string) {
@@ -113,7 +112,6 @@ export function layout(s: HudState | undefined, o: RenderOpts): Row[] | null {
   if (o.mode === 'mini') return [{ key: 'mini', spans: [] }]
   const wide = o.bodyColumns === undefined || o.bodyColumns >= WIDE
   const g = GLYPHS[o.glyphs || 'unicode']
-  const cells = wide ? 10 : 5
   const nowMs = o.nowMs
   const c = chipOf({ usage: s?.usage, measured: s?.lastRefreshMs !== undefined, nowMs, turnActive: s?.turnActive, lastRefreshMs: s?.lastRefreshMs, samples: s?.samples })
   const vTone: Hue = c.tone === 'ok' || c.tone === 'warn' || c.tone === 'bad' ? c.tone : 'dim'
@@ -145,41 +143,26 @@ export function layout(s: HudState | undefined, o: RenderOpts): Row[] | null {
   model.push(gap('7d'), pctNum(sevenPct))
   if (sevenResetMin !== undefined) model.push({ t: ' reset ', d: true, keep: true }, time(dur(sevenResetMin, 'reset')))
 
-  // Session row (key 'cwd'): session name, branch and the branch it came from, folder (wide only),
-  // cache hit, memory (wide only), then Goal when Tasks is shown. Labels grey, values white.
+  // Branch row (key 'cwd'): the full branch (never cut) and the branch it came from, cache hit, the cache
+  // clock, then memory and C/D free space (wide only). Labels grey, values white; amber and red only when low.
   const st = o.status
-  const cwd: Span[] = [label('Session')]
-  if (o.title) cwd.push({ t: o.title, b: true }, { t: '  ' })
-  cwd.push({ t: 'branch ', d: true }, { t: st?.branch || '-', b: true })
+  const cwd: Span[] = [label('Branch'), { t: st?.branch || '-', b: true, keep: true }]
   if (st && st.defaultBranch !== '-' && st.defaultBranch !== st.branch) cwd.push({ t: ' from ', d: true }, { t: st.defaultBranch })
-  if (wide) cwd.push({ t: '  dir ', d: true }, { t: o.cwd ? shortPath(o.cwd) : '-' })
   cwd.push({ t: '  cache', d: true }, { t: cell(sp?.cacheHitPct) }) // 4-char cell: a 3-char box truncates on desktop
-  if (wide && st?.mem) cwd.push({ t: '  mem ', d: true }, { t: st.mem })
+  const left = sp?.tMs !== undefined ? CACHE_TTL_MIN - (nowMs - sp.tMs) / 60000 : undefined
+  if (left !== undefined) cwd.push(left > 0 ? { t: `  warm ${dur(left)}`, tone: left <= WARM_MIN ? 'warn' : undefined, keep: true } : { t: '  cold', d: true, keep: true })
+  if (wide && st?.mem) cwd.push({ t: '  mem ', d: true }, { t: st.mem, tone: st.memPct === undefined ? undefined : st.memPct > 95 ? 'bad' : st.memPct >= 85 ? 'warn' : undefined })
+  if (wide) for (const d of st?.disks ?? []) {
+    cwd.push({ t: `  ${d.name} ${d.freeGB.toFixed(1)}G`, tone: d.freeGB < 1 ? 'bad' : d.freeGB < 2 || (d.dropGB ?? 0) >= 1 ? 'warn' : undefined })
+  }
+  const warm = left !== undefined && left > 0 && left <= WARM_MIN && (s?.ctxTok ?? 0) >= WARM_CTX_TOK
 
-  // Now row: activity, then Claude's task list. Goal (audit tracker) follows on the Now row,
-  // or ends the cwd row when Tasks already fill the Now row and the cwd row is shown.
-  // Garbage in (not an array, null entries, non-numeric counts) is dropped, never drawn as NaN.
-  const goals = Array.isArray(o.goals) ? o.goals.filter(x => x && Number.isFinite(x.done) && Number.isFinite(x.total) && x.total >= 0) : undefined
-  const act = o.now || 'idle', gl = goals?.[0], tb = taskBar(o.tasks)
-  const now: Span[] = [label('Now'), { t: act, d: act === 'idle', keep: act === 'idle' }]
-  if (tb) now.push(term ? gap('Tasks ') : { t: '   Tasks ', keep: true }, ...bar('tasks', (100 * tb.done) / tb.total, cells, g, 'blue'), { t: ` ${tb.done}/${tb.total}: `, keep: true }, { t: tb.current, d: true })
-  const cwdShown = !(o.mode === 'compact' || (o.surface === 'terminal' && o.statusLinePresent)) && (o.maxRows ?? 4) >= (o.buttons ? 6 : 4)
-  // goals = bound trackers in bind order: the first shows, the rest count as '+N more'; [] shows 'Goal: none'.
-  if (gl) {
-    const at = tb && cwdShown ? cwd : now
-    if (gl.total === 0) at.push({ t: `${term ? '  | ' : '   '}Goal ${gl.slug} unreadable`, d: true }) // bound tracker whose phase table cannot be read
-    else if (term) {
-      // Terminal: 'Goal <slug> 9/11  <step cut to 40>'; the Goals pane has the full text.
-      const n = Math.min(gl.done + 1, gl.total)
-      at.push(gap('Goal '), { t: `${gl.slug} `, keep: true }, { t: `${gl.phase ?? n}/${gl.total}${gl.blocked ? ' BLOCKED' : ''}`, b: true, tone: gl.blocked ? 'bad' : undefined, keep: true },
-        { t: `  ${cut(String(gl.step ?? ''), 40)}`, d: true })
-    } else {
-      const n = Math.min(gl.done + 1, gl.total), p = Math.round((100 * gl.done) / gl.total)
-      at.push({ t: `   Goal ${gl.slug} `, keep: true }, ...bar('goal', (100 * gl.done) / gl.total, cells, g, 'blue'),
-        { t: ` phase ${gl.phase ?? n} of ${gl.total} (${p}%)${gl.blocked ? ' BLOCKED' : ''}: ${gl.step}` }) // one span: a fixed-width desktop cell would open a gap before the title
-    }
-    if (goals!.length > 1) at.push({ t: `  +${goals!.length - 1} more`, d: true })
-  } else if (goals) (tb && cwdShown ? cwd : now).push({ t: `${term ? '  | ' : '   '}Goal: none`, d: true })
+  // Run row: only while a big run is live. One plain sentence; a decision waiting on the owner leads in bold amber.
+  const run: Span[] | null = o.run ? [label('Run')] : null
+  if (o.run && run) {
+    if (o.run.away) run.push({ t: `${o.run.away} ` })
+    run.push(o.run.needs ? { t: `Needs you: ${o.run.text}`, tone: 'warn', b: true } : { t: o.run.text })
+  }
 
   // Forecast row: chip first, then one plain sentence; narrow drops the advice after ' -- '.
   const fc: Span[] = [label('Forecast')]
@@ -197,18 +180,20 @@ export function layout(s: HudState | undefined, o: RenderOpts): Row[] | null {
   }
   // Left edge only when it matters (amber / red); otherwise a blank of the same width.
   const edge = (): Span => alert ? { t: g.edge, tone: vTone, keep: true } : { t: ' ', keep: true }
-  for (const r of [model, cwd, now, fc]) r.unshift(edge())
-  let rows: Row[] = [{ key: 'model', spans: model }, { key: 'cwd', spans: cwd }, { key: 'now', spans: now }, { key: 'forecast', spans: fc, svg }]
-  if (o.buttons) rows.push({ key: 'buttons', spans: [] }, { key: 'htsw', spans: [] }) // Action row, then HTSW row (register.tsx draws both)
-  if (o.mode === 'compact') rows = rows.slice(2)
+  for (const r of [model, cwd, fc, ...(run ? [run] : [])]) r.unshift(edge())
+  let rows: Row[] = [{ key: 'model', spans: model }, { key: 'cwd', spans: cwd, after: warm ? 'keepwarm' : undefined }]
+  if (run) rows.push({ key: 'run', spans: run })
+  if (o.run?.needs && o.run.choices) rows.push({ key: 'choices', spans: [] }) // needs-you buttons (register.tsx draws them)
+  rows.push({ key: 'forecast', spans: fc, svg })
+  if (o.buttons) rows.push({ key: 'buttons', spans: [] }) // Action row (register.tsx draws it)
+  if (o.mode === 'compact') rows = rows.filter(r => r.key !== 'model' && r.key !== 'cwd')
   else if (o.surface === 'terminal' && o.statusLinePresent) rows = rows.filter(r => r.key !== 'cwd') // statusLine shows cwd, not model / 5h / 7d bars
-  // Drop order: cwd, then Model, then (with buttons) Forecast, then the HTSW row, then the Action row; Now always stays.
-  const max = o.maxRows ?? 4, b = o.buttons ? 2 : 0
-  if (max < 4 + b) rows = rows.filter(r => r.key !== 'cwd')
-  if (max < 3 + b) rows = rows.filter(r => r.key !== 'model')
-  if (b && max < 4) rows = rows.filter(r => r.key !== 'forecast')
-  if (b && max < 3) rows = rows.filter(r => r.key !== 'htsw')
-  if (b && max < 2) rows = rows.filter(r => r.key !== 'buttons')
+  // Short of rows: keep by KEEP_ORDER (Run first, Branch last), then draw the kept rows in display order.
+  const max = o.maxRows ?? Infinity
+  if (rows.length > max) {
+    const kept = new Set([...rows].sort((a, b) => KEEP_ORDER.indexOf(a.key) - KEEP_ORDER.indexOf(b.key)).slice(0, Math.max(0, max)).map(r => r.key))
+    rows = rows.filter(r => kept.has(r.key))
+  }
   return rows
 }
 
@@ -221,9 +206,9 @@ const COLOR: Record<string, string> = { ok: 'success', warn: 'warning', bad: 'er
 // Spans -> Box/Text tree; ui is what $.ui.resolve(e) returned for this surface.
 // Where Svg resolves, each span sits in a fixed-width Box (proportional-font safe),
 // desktop bars are solid cell Boxes, and the Svg follows the chip.
-// buttons = the element register.tsx built for this row (it owns the onPress $ calls): the Action row, or the mini row.
-// htsw = the HTSW row element, drawn where layout put the 'htsw' row.
-export function drawRows(ui: any, rows: Row[], desktop = false, buttons?: any, htsw?: any) {
+// slots = elements register.tsx built (it owns the onPress $ calls), by row key: 'buttons' (the Action row), 'mini',
+// 'choices' (needs-you buttons), and a row's `after` key (Keep warm), drawn at the end of that row.
+export function drawRows(ui: any, rows: Row[], desktop = false, slots: Record<string, any> = {}) {
   const { Box, Text, Svg } = ui
   const text = (r: Row, s: Span, i: number) => (
     <Text key={`${r.key}${s.k ?? i}`} color={s.tone && COLOR[s.tone]} bold={s.b} dimColor={s.d} inverse={s.inv} wrap={s.keep ? undefined : 'truncate-end'}>{s.t}</Text>
@@ -238,10 +223,11 @@ export function drawRows(ui: any, rows: Row[], desktop = false, buttons?: any, h
   const span = (r: Row, s: Span, i: number) => desktop && s.k && /(fill|empty)$/.test(s.k) ? cells(r, s) : Svg ? <Box key={`c${r.key}${i}`} width={s.t.length} flexShrink={s.keep ? 0 : 1}>{text(r, s, i)}</Box> : text(r, s, i)
   return (
     <Box key="hud" flexDirection="column">
-      {rows.map(r => r.key === 'buttons' || r.key === 'mini' ? buttons ?? null : r.key === 'htsw' ? htsw ?? null : (
+      {rows.map(r => !r.spans.length ? slots[r.key] ?? null : (
         <Box key={r.key} flexDirection="row">
           {r.spans.flatMap((s, i) => [span(r, s, i),
             Svg && r.svg && s.svg ? <Svg key={`${r.key}svg`} source={r.svg} alt="5h burn timeline: used so far, projected path to 100%, reset tick" width={160} height={9} /> : null])}
+          {r.after ? slots[r.after] ?? null : null}
         </Box>
       ))}
     </Box>

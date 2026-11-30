@@ -11,8 +11,10 @@
 param(
     # Drive letters to watch. Example: C:,D:
     [string[]]$Disks = @('C:', 'D:'),
-    # FAIL when a disk has less free space than this many GB. Example: 5
-    [double]$MinGB = 5,
+    # FAIL when a disk has less free space than this many GB (the band's red level). Example: 1
+    [double]$MinGB = 1,
+    # WARN when a disk has less free space than this many GB (the band's amber level). Example: 2
+    [double]$WarnGB = 2,
     # WARN when available RAM is below this many MB. Example: 4096
     [int]$MinAvailMB = 4096,
     # WARN when committed memory is above this percent of the commit limit (FAIL above 95). Example: 85
@@ -103,14 +105,15 @@ if ($FakeJson) {
 }
 
 # --- box-disk ---
-$low = @(); $parts = @()
+$low = @(); $tight = @(); $parts = @()
 foreach ($d in $Disks) {
     $v = $disk[$d]
     if ($null -eq $v) { $parts += "$d absent"; continue }
     $parts += ('{0} {1:N1} GB' -f $d, $v)
-    if ($v -lt $MinGB) { $low += $d }
+    if ($v -lt $MinGB) { $low += $d } elseif ($v -lt $WarnGB) { $tight += $d }
 }
 if ($low) { Add-Check FAIL box-disk ("below $MinGB GB on $($low -join ',') (" + ($parts -join ', ') + ')') }
+elseif ($tight) { Add-Check WARN box-disk ("below $WarnGB GB on $($tight -join ',') (" + ($parts -join ', ') + ')') }
 else { Add-Check PASS box-disk ($parts -join ', ') }
 
 # --- box-memory ---

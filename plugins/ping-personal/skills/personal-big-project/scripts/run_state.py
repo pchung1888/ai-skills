@@ -4,16 +4,19 @@ edits it by hand. Every command prints ONE JSON object on stdout; exit 1 only fo
 
   python run_state.py init   --state-dir docs/proj-123/autopilot --stages s1-plan,s2-build
   python run_state.py next   --state-dir docs/proj-123/autopilot --usage ~/.claude/live-usage/<session id>.json
-      [--now 2026-10-17T06:00:00Z] [--journals DIR ...] [--no-box]
+      [--now 2026-10-17T06:00:00Z] [--journals DIR ...] [--no-box] [--week-reset 2026-12-03T09:00:00Z]
       --usage is the meter source: the live-usage file (or quota.ps1 -Json output); a file older than 15 minutes
       is refreshed by running personal-quota's quota.ps1. Tests pass --five --week --reset --ctx with --now;
       typed-in meter values without --now are refused, because one tick once logged a meter nobody measured.
-      -> {"action", "stage", "runId", "items", "reason", "report", "deleteTick", "cost", "refresh", "box"};
+      -> {"action", "stage", "runId", "items", "reason", "report", "deleteTick", "cost", "pace", "refresh", "box"};
          also appends one row to log/quota-log.md. Every call, whatever the action, also rebuilds the
          STATUS.md task table (build_table.py) and TIMELINE.md (timeline.py) ("refresh": "ok" or the
          error), runs box_health.ps1 ("box": {result, new, hints}; --no-box skips it), and re-estimates
-         the run after each finished stage ("cost": {spent, projected, estimate, ratio, warn}; warn true
-         means phone the owner). A RESUME first copies the stage journal into journals/ ("archived"),
+         the run after each finished stage ("cost": {spent, projected, estimate, ratio}; shown, never phoned).
+         "pace" compares weekly quota left with the workdays left before the weekly reset (null when the reset
+         is unknown): {weekLeft, workdaysLeft, reserve, spare, warn, stop}; warn true means phone the owner once
+         (it also sets needsOwner), stop true means no new stage starts. Every call writes lastTickAt, the
+         heartbeat the ping-hud Run row reads. A RESUME first copies the stage journal into journals/ ("archived"),
          because the resumed run overwrites it. --now fixes the clock (tests). --journals replaces the
          default journal folders found through inputs.json "sessions" (tests).
   python run_state.py record --state-dir D launch s1-plan wf_ab12cd34-001     (status running, attempt + 1)
@@ -30,10 +33,14 @@ edits it by hand. Every command prints ONE JSON object on stdout; exit 1 only fo
   python run_state.py record --state-dir D checked pass|fail [names]           (check_run.py outcome; fail is reported, never hidden)
   python run_state.py record --state-dir D reported 12                         (run-log rows already reported)
   python run_state.py record --state-dir D defer T4 owner "needs the owner's account"
-  python run_state.py record --state-dir D close done|done-with-check-fail|awaiting-owner-score|no-progress|weekly-cap|disk|critic-stop|owner-stop
+  python run_state.py record --state-dir D close done|done-with-check-fail|awaiting-owner-score|no-progress|weekly-cap|quota-pace|disk|critic-stop|owner-stop
+  python run_state.py record --state-dir D needs-owner --say "The mail cap is reached. Raise it or skip that task?" --choice "raise-cap mail 10" --choice "skip-task T4"
+      (the decision waiting on the owner, read by the ping-hud Run row; verbs: keep-going, stop-run, skip-task <id>, raise-cap <kind> <n>)
+  python run_state.py record --state-dir D answered                            (the owner answered: needsOwner is cleared)
   python run_state.py status --state-dir D                                     (compact summary)
 
-Inputs read from <state-dir>/inputs.json: weeklyCap, disks, minGB, sessions. Stage specs are
+Inputs read from <state-dir>/inputs.json: weeklyCap, disks, minGB, sessions, and for the quota pace
+workdayPct (weekly % one workday needs, default 15) and holidays (["2026-12-24"], days off that spend freely). Stage specs are
 <state-dir>/stages/<name>.json. A journal's "result" has the shape the generated stage script returns
 (see references/stage-workflow.template.js); a result entry with "notRun": true is a skipped task.
 A result's "stageCheck" {passed, lastLine}: a failing one adds the failed task "<stage>:check" (RETRY items
@@ -68,12 +75,14 @@ MIN_FORECAST_MIN = 20  # two readings closer than this give a burn rate that is 
 NEXT_TICK_H = 0.5  # the forecast looks one tick ahead (ticks run about every 30 min), not to the reset
 MAX_RESUMES = 2  # resumes in a row with no new outcome before the stage counts as failed
 HANDOFF_CTX = 70  # coordinator context % at which a handoff is written
-CLOSE_REASONS = ("done", "done-with-check-fail", "awaiting-owner-score", "no-progress", "weekly-cap", "disk", "critic-stop", "owner-stop")
-STOP_REASONS = ("no-progress", "weekly-cap", "disk", "critic-stop", "owner-stop")  # final --stopped <reason>
+CLOSE_REASONS = ("done", "done-with-check-fail", "awaiting-owner-score", "no-progress", "weekly-cap", "quota-pace", "disk", "critic-stop", "owner-stop")
+STOP_REASONS = ("no-progress", "weekly-cap", "quota-pace", "disk", "critic-stop", "owner-stop")  # final --stopped <reason>
 DEFERRERS = ("agent", "owner")
 AXES = ("spec", "standards")  # the two axes of a final review
-COST_WARN = 1.5  # projected run total / estimate at which the tick asks the owner by phone
-COST_STEP = 0.5  # after a warning, the next one comes only when the ratio has grown by this much
+WORKDAY_PCT = 15  # weekly quota % one workday of the owner's own work needs, unless inputs.json workdayPct says
+WORKDAY_HOUR = 9  # a workday counts as left while its 09:00 local is before the weekly reset
+# needs-owner choices: verb -> number of arguments. The ping-hud mod builds button labels from this list only.
+VERBS = {"keep-going": 0, "stop-run": 0, "skip-task": 1, "raise-cap": 2}
 BOX_TIMEOUT_S = 90
 
 
@@ -183,6 +192,18 @@ def save_findings(state_dir, tid, findings):
         f.write(f"# Review step {tid}\n\n" + "\n".join(rows) + "\n")
 
 
+def spec_tasks(state_dir, name):
+    """Task dicts of stages/<name>.json by id."""
+    spec = read_json_safe(os.path.join(state_dir, "stages", name + ".json")) or {}
+    return {t["id"]: t for step in spec.get("steps", []) for t in (step if isinstance(step, list) else [step])}
+
+
+def has_browser_proof(state_dir, tid):
+    """True when proof/<tid>/ holds a screenshot (.png) or a Playwright trace (.zip)."""
+    return bool(glob.glob(os.path.join(state_dir, "proof", tid, "**", "*.png"), recursive=True)
+                or glob.glob(os.path.join(state_dir, "proof", tid, "**", "*.zip"), recursive=True))
+
+
 def apply_result(state_dir, st, s, journal):
     j = read_json_safe(journal) if journal else None
     res = (j or {}).get("result")
@@ -200,6 +221,7 @@ def apply_result(state_dir, st, s, journal):
     elif isinstance(review.get("findings"), list) and review["findings"]:
         s["openFindings"] = open_high(review["findings"])
     got = res.get("results") or {}
+    ui = {tid for tid, t in spec_tasks(state_dir, s["name"]).items() if t.get("ui") is True}
     for tid in spec_task_ids(state_dir, s["name"]):
         if tid not in got:  # the stage ended before this task ran
             s["tasks"].setdefault(tid, {"outcome": "not-run", "deferredBy": None, "reason": ""})
@@ -208,8 +230,10 @@ def apply_result(state_dir, st, s, journal):
             save_findings(state_dir, tid, r["findings"])
             s.setdefault("openByStep", {})[tid] = open_high(r["findings"])
         out = "passed" if r.get("passed") else "deferred" if r.get("deferred") else "not-run" if r.get("notRun") else "failed"
-        s["tasks"][tid] = {"outcome": out, "deferredBy": r.get("deferredBy") if out == "deferred" else None,
-                           "reason": (r.get("reason") or "; ".join(r.get("problems") or []))[:200]}
+        reason = (r.get("reason") or "; ".join(r.get("problems") or []))[:200]
+        if out == "passed" and tid in ui and not has_browser_proof(state_dir, tid):  # rule 13 blocks done, not only grades it
+            out, reason = "failed", f"UI task has no browser proof (a .png or trace .zip in proof/{tid}/)"
+        s["tasks"][tid] = {"outcome": out, "deferredBy": r.get("deferredBy") if out == "deferred" else None, "reason": reason}
     check = res.get("stageCheck")
     if isinstance(check, dict):
         s["stageCheck"] = {"passed": bool(check.get("passed")), "lastLine": str(check.get("lastLine", ""))[:200]}
@@ -240,7 +264,31 @@ def done_passed(line):
     return bool(re.search(r"\bPASS\s*$", line)) and not re.search(r"\bFAIL", line)
 
 
-def record(state_dir, event, args, journal, now, done_line=None):
+def needs_owner(say, choices, now):
+    """{say, choices, at}: one plain sentence (no ids or codes, rule 7) and typed choices from VERBS."""
+    import statefiles
+    say = " ".join(str(say or "").split())
+    if not say:
+        bad('needs-owner needs --say "<one plain sentence>"')
+    codes = statefiles.owner_codes(say)
+    if codes:
+        bad(f"--say must use plain words, no ids or codes ({', '.join(codes[:3])})")
+    out = []
+    for c in choices or []:
+        verb, *rest = str(c).split()
+        if verb not in VERBS:
+            bad(f"unknown verb '{verb}'; use one of {', '.join(VERBS)}")
+        if len(rest) != VERBS[verb]:
+            bad(f"{verb} takes {VERBS[verb]} argument(s). Example: raise-cap mail 10")
+        if any(not re.fullmatch(r"[\w.-]{1,40}", a) for a in rest):
+            bad(f"choice argument must be letters, digits, '.', '_' or '-': {c}")
+        out.append({"verb": verb, "args": rest})
+    if not out:
+        bad('needs-owner needs at least one --choice. Example: --choice "keep-going"')
+    return {"say": say, "choices": out, "at": iso(now)}
+
+
+def record(state_dir, event, args, journal, now, done_line=None, say=None, choices=None):
     st = load(state_dir)
     if event == "launch":
         s = stage_of(st, args[0])
@@ -278,6 +326,7 @@ def record(state_dir, event, args, journal, now, done_line=None):
         if not votes:
             bad(f"override needs a log/decisions.md row whose decision starts 'override:' and names {args[0]}")
         s["status"] = "failed"  # the next tick retries its failed items like any failed stage
+        st["noProgress"] = 0  # the stop was lifted on purpose; the old streak must not stop the retry at once
     elif event == "reported":
         st["lastReportedLogRows"] = int(args[0])
     elif event == "handoff":
@@ -285,14 +334,13 @@ def record(state_dir, event, args, journal, now, done_line=None):
     elif event == "defer":
         if args[1] not in DEFERRERS:
             bad(f"defer deferredBy must be one of {DEFERRERS}")
-        for s in st["stages"]:
-            if args[0] in s["tasks"]:
-                s["tasks"][args[0]] = {"outcome": "deferred", "deferredBy": args[1], "reason": " ".join(args[2:])}
-                if s["status"] == "failed" and resolved(s):
-                    s["status"] = "done"
-                break
-        else:
+        holders = [s for s in st["stages"] if args[0] in s["tasks"]]  # a retry stage holds the same id
+        if not holders:
             bad(f"unknown task '{args[0]}'")
+        for s in holders:
+            s["tasks"][args[0]] = {"outcome": "deferred", "deferredBy": args[1], "reason": " ".join(args[2:])}
+            if s["status"] == "failed" and resolved(s):
+                s["status"] = "done"
     elif event == "final":
         if st["verdict"]:
             bad("final was already recorded")
@@ -332,6 +380,10 @@ def record(state_dir, event, args, journal, now, done_line=None):
         st["checked"] = args[0]
         if args[0] == "fail":
             st["verdict"] += f" - RUN CHECK FAIL ({' '.join(args[1:]) or 'unnamed'})"
+    elif event == "needs-owner":
+        st["needsOwner"] = needs_owner(say, choices, now)
+    elif event == "answered":
+        st["needsOwner"] = None
     elif event == "close":
         if args[0] not in CLOSE_REASONS:
             bad(f"close reason must be one of {CLOSE_REASONS}")
@@ -402,7 +454,7 @@ def pause_until(reset):
     return t.replace(second=0, microsecond=0) + timedelta(minutes=1) if t.second or t.microsecond else t
 
 
-def decide(state_dir, st, inputs, five, week, reset, ctx, now, dirs, prev):
+def decide(state_dir, st, inputs, five, week, reset, ctx, now, dirs, prev, pace=None):
     stages = st["stages"]
     running = next((s for s in stages if s["status"] == "running"), None)
 
@@ -443,6 +495,11 @@ def decide(state_dir, st, inputs, five, week, reset, ctx, now, dirs, prev):
             return running_result() or out("WAIT", "weekly cap reached; letting the running stage finish",
                                            running["name"], running["runId"])
         return out("STOP", "weekly-cap")
+    if pace and pace["stop"]:  # the owner's workdays come first; weekends and holidays already spend freely
+        if running:
+            return running_result() or out("WAIT", "quota pace: the weekly quota left is needed for the workdays; "
+                                           "letting the running stage finish", running["name"], running["runId"])
+        return out("STOP", "quota-pace")
     if ctx >= HANDOFF_CTX and not st["handoffAt"]:
         return out("HANDOFF", f"coordinator context {ctx:g}%")
     if running:
@@ -471,8 +528,17 @@ def decide(state_dir, st, inputs, five, week, reset, ctx, now, dirs, prev):
     for s in stages:
         if s["status"] == "stopped":
             return out("STOP", "critic-stop", s["name"])
-    for s in stages:
+    for i, s in enumerate(stages):
         if s["status"] == "pending":
+            before = stages[i - 1] if i else None
+            real = [t for k, t in (before or {}).get("tasks", {}).items() if not k.endswith(":check")]
+            if before and before["status"] == "done" and real and all(t["outcome"] == "deferred" for t in real):
+                return out("STOP", "no-progress", before["name"])  # a stage that only deferred moved nothing forward
+            verdict = read_json_safe(os.path.join(state_dir, "round-verdict.json")) or {}
+            spec = read_json_safe(os.path.join(state_dir, "stages", s["name"] + ".json")) or {}
+            if spec.get("finalReview") and verdict.get("anotherRound") is True:
+                return out("WAIT", "the plan stop rule asks for another round (round-verdict.json); add it with "
+                           "record add-stage before the final stage", s["name"])
             return out("LAUNCH", "next stage", s["name"]) if low(s) else out("WAIT", "5h meter high", s["name"])
     return out("WAIT", "no stage is pending, running or failed")  # unreachable unless run-state.json was edited by hand
 
@@ -500,7 +566,7 @@ def cost_check(state_dir, st):
     specs written so far once hid a 5.8x overrun, because it grew with every stage the run added.
     Finished stages' actual / estimate ratio scales the open stages' estimates; an open stage with no estimate
     counts as the average finished stage. Starts once a stage has finished or has an estimate.
-    warn is true once when the ratio first reaches COST_WARN, then again per COST_STEP above that."""
+    The ratio is shown on the band and in reports; it never phones the owner (the quota pace does)."""
     stages = st["stages"]
     done = [s for s in stages if s["status"] == "done" and number(s.get("tokens"))]
     est = {s["name"]: stage_estimate(state_dir, s["name"]) for s in stages}
@@ -518,11 +584,38 @@ def cost_check(state_dir, st):
     if not estimate:
         return None
     ratio = round(projected / estimate, 2) if estimate else 0
-    warn = ratio >= max(COST_WARN, (st.get("costWarnedRatio") or 0) + COST_STEP)
-    if warn:
-        st["costWarnedRatio"] = ratio
     st["cost"] = {"spent": int(spent), "projected": int(projected), "estimate": int(estimate), "ratio": ratio}
-    return dict(st["cost"], warn=warn)
+    return dict(st["cost"])
+
+
+def workdays_left(now, week_reset, holidays):
+    """Mon-Fri days, not in holidays, from today on, whose WORKDAY_HOUR local time is before the weekly reset."""
+    local, end = now.astimezone(), week_reset.astimezone(now.astimezone().tzinfo)
+    day, n = local.replace(hour=WORKDAY_HOUR, minute=0, second=0, microsecond=0), 0
+    while day < end:
+        if day.weekday() < 5 and day.strftime("%Y-%m-%d") not in holidays:
+            n += 1
+        day += timedelta(days=1)
+    return n
+
+
+def quota_pace(st, inputs, week, week_reset, now):
+    """Weekly quota left against what the owner's workdays before the reset need. stop: no new stage.
+    warn: spare under one workday, once per weekly reset (stored in st["paceWarned"])."""
+    if not week_reset:
+        return None
+    day = number(inputs.get("workdayPct")) or WORKDAY_PCT
+    holidays = [str(h) for h in inputs.get("holidays") or []]
+    n = workdays_left(now, parse_iso(week_reset), holidays)
+    left, reserve = round(100 - week, 1), round(n * day, 1)
+    spare = round(left - reserve, 1)
+    warn = 0 < spare < day and st.get("paceWarned") != week_reset
+    if warn:
+        st["paceWarned"] = week_reset
+        st["needsOwner"] = {"say": f"Weekly quota is tight: {left:g}% is left and {n} workdays before the reset need "
+                                   f"about {reserve:g}%. Keep the run going or stop it?",
+                            "choices": [{"verb": "keep-going", "args": []}, {"verb": "stop-run", "args": []}], "at": iso(now)}
+    return {"weekLeft": left, "workdaysLeft": n, "reserve": reserve, "spare": spare, "warn": warn, "stop": spare <= 0}
 
 
 def refresh(state_dir, dirs):
@@ -574,7 +667,7 @@ def archive_journal(state_dir, dirs, run_id, now):
     return dest
 
 
-def next_action(state_dir, five, week, reset_s, ctx, now, journals, box=True):
+def next_action(state_dir, five, week, reset_s, ctx, now, journals, box=True, week_reset=None):
     st = load(state_dir)
     inputs = read_json_safe(os.path.join(state_dir, "inputs.json"))
     if not inputs:
@@ -586,7 +679,10 @@ def next_action(state_dir, five, week, reset_s, ctx, now, journals, box=True):
         save(state_dir, st)
     dirs = journals if journals is not None else journal_dirs(inputs)
     learn_rate(st, five, reset)
-    res = decide(state_dir, st, inputs, five, week, reset, ctx, now, dirs, prev)
+    st["lastTickAt"] = iso(now)  # the band's heartbeat: a run whose tick stopped is not shown as live
+    pace = quota_pace(st, inputs, week, week_reset, now)
+    res = decide(state_dir, st, inputs, five, week, reset, ctx, now, dirs, prev, pace)
+    res["pace"] = pace
     log_quota(state_dir, now, five, week, reset, res["action"])
     if res["action"] == "RESUME":
         res["archived"] = archive_journal(state_dir, dirs, res["runId"], now)
@@ -622,7 +718,8 @@ def read_usage(path, now):
     win = {str(e.get("window")): e for e in (entries if isinstance(entries, list) else [entries]) if isinstance(e, dict)}
     if "5h" not in win or "7d" not in win:
         bad(f"--usage has no claude 5h and 7d entries: {path}")
-    return number(win["5h"].get("percentUsed")), number(win["7d"].get("percentUsed")), str(win["5h"].get("resetsAt")), ctx
+    return (number(win["5h"].get("percentUsed")), number(win["7d"].get("percentUsed")), str(win["5h"].get("resetsAt")), ctx,
+            win["7d"].get("resetsAt") or None)
 
 
 def status(state_dir):
@@ -656,6 +753,9 @@ def main():
     ap.add_argument("--journal", help="record result: journal file. Example: C:/.../wf_ab12cd34-001.json")
     ap.add_argument("--journals", nargs="*", help="next: journal folders (tests). Example: D:/tmp/wf")
     ap.add_argument("--no-box", action="store_true", help="next: skip the box_health.ps1 machine check (tests)")
+    ap.add_argument("--week-reset", help="next: weekly window reset, ISO (tests; else read from --usage). Example: 2026-12-03T09:00:00Z")
+    ap.add_argument("--say", help='record needs-owner: one plain sentence. Example: "The mail cap is reached. Raise it?"')
+    ap.add_argument("--choice", action="append", help='record needs-owner: "<verb> <args>", repeatable. Example: "raise-cap mail 10"')
     a = ap.parse_args()
     now = parse_iso(a.now) if a.now else datetime.now(timezone.utc)
     if a.cmd == "init":
@@ -664,18 +764,19 @@ def main():
         r = init(a.state_dir, a.stages)
     elif a.cmd == "next":
         if a.usage:
-            five, week, reset, ctx = read_usage(a.usage, now)
+            five, week, reset, ctx, week_reset = read_usage(a.usage, now)
             ctx = a.ctx if a.ctx is not None else ctx
         elif a.now and None not in (a.five, a.week, a.reset, a.ctx):
-            five, week, reset, ctx = a.five, a.week, a.reset, a.ctx
+            five, week, reset, ctx, week_reset = a.five, a.week, a.reset, a.ctx, None
         else:
             bad("next needs --usage <live-usage file>; --five --week --reset --ctx are for tests with --now")
-        r = next_action(a.state_dir, five, week, reset, ctx, now, a.journals, box=not a.no_box)
+        r = next_action(a.state_dir, five, week, reset, ctx, now, a.journals, box=not a.no_box,
+                        week_reset=a.week_reset or week_reset)
     elif a.cmd == "record":
         if not a.args:
             bad("record needs an event")
         r = record(a.state_dir, a.args[0], a.args[1:] + (["--stopped", a.stopped] if a.stopped else []), a.journal, now,
-                   a.done_line)
+                   a.done_line, a.say, a.choice)
     else:
         r = status(a.state_dir)
     print(json.dumps(r))

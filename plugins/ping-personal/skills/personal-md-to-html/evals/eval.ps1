@@ -69,12 +69,99 @@ $tests = @(
         Name = 'revision_gates: run-gates.mjs selected steps print SELECTED REVISION STEPS PASS (SKIPPED when Playwright is missing)'
         Run = {
             # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
-            if (-not $env:NODE_PATH) { $env:NODE_PATH = 'D:/playground/gstack/gstack/node_modules' }
+            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
             $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
             if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_gates: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
             $steps = 'mount,idparity,oldpage,newpage,rc-kinds,rc-inner,rc-shift,postit,persist,save-file,toc,panel,comments,roundtrip,roundtrip-fail,place-click,place-drag,measure'
             $out = node (Join-Path $SkillDir 'evals/revision/run-gates.mjs') --steps $steps 2>&1 | Out-String
             if ($out -notmatch 'SELECTED REVISION STEPS PASS') { throw "revision gates failed: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_statuses_palette_py: test_revision_statuses.py and test_revision_palette.py print their PASS lines'
+        Run = {
+            $out = python (Join-Path $SkillDir 'tests/test_revision_statuses.py') 2>&1 | Out-String
+            if ($out -notmatch 'STATUSES PY TESTS PASS') { throw "statuses python tests did not pass: $($out.Trim().Split("`n")[-1])" }
+            $out = python (Join-Path $SkillDir 'tests/test_revision_palette.py') 2>&1 | Out-String
+            if ($out -notmatch 'PALETTE PY TESTS PASS') { throw "palette python tests did not pass: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_roundtrip_loop: roundtrip-loop.mjs prints ROUNDTRIP LOOP PASS and contrast_check.mjs --palette prints CONTRAST PALETTE PASS (SKIPPED when Playwright is missing)'
+        Run = {
+            # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
+            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
+            if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_roundtrip_loop: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
+            $out = node (Join-Path $SkillDir 'evals/revision/roundtrip-loop.mjs') 2>&1 | Out-String
+            if ($out -notmatch 'ROUNDTRIP LOOP PASS') { throw "round trip loop failed: $($out.Trim().Split("`n")[-1])" }
+            $out = node (Join-Path $SkillDir 'revision/contrast_check.mjs') --palette 2>&1 | Out-String
+            if ($out -notmatch 'CONTRAST PALETTE PASS') { throw "palette contrast failed: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_g2_postit: g2-postit.mjs prints G2 POSTIT PASS (SKIPPED when Playwright is missing)'
+        Run = {
+            # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
+            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
+            if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g2_postit: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
+            $out = node (Join-Path $SkillDir 'evals/revision/g2-postit.mjs') 2>&1 | Out-String
+            if ($out -notmatch 'G2 POSTIT PASS') { throw "g2 post-it check failed: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_g2_reflow: g2-reflow.mjs prints G2 REFLOW PASS (SKIPPED when Playwright is missing)'
+        Run = {
+            # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
+            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
+            if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g2_reflow: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
+            $out = node (Join-Path $SkillDir 'evals/revision/g2-reflow.mjs') 2>&1 | Out-String
+            if ($out -notmatch 'G2 REFLOW PASS') { throw "g2 leader-line reflow check failed: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_rounds_py: test_revision_rounds.py prints ROUNDS PY TESTS PASS'
+        Run = {
+            $out = python (Join-Path $SkillDir 'tests/test_revision_rounds.py') 2>&1 | Out-String
+            if ($out -notmatch 'ROUNDS PY TESTS PASS') { throw "rounds python tests did not pass: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'replay_eval: evals/replay_eval.py prints replay eval ok (the type picker keeps its hit count on a neutral fixture)'
+        Run = {
+            $out = python (Join-Path $SkillDir 'evals/replay_eval.py') 2>&1 | Out-String
+            if ($out -notmatch 'replay eval ok') { throw "replay eval failed: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_g3_rounds:g3-rounds.mjs prints G3 ROUNDS PASS (SKIPPED when Playwright is missing)'
+        Run = {
+            # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
+            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
+            if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g3_rounds: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
+            $out = node (Join-Path $SkillDir 'evals/revision/g3-rounds.mjs') 2>&1 | Out-String
+            if ($out -notmatch 'G3 ROUNDS PASS') { throw "g3 rounds check failed: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_kit_py: test_revision_kit.py prints KIT PY TESTS PASS'
+        Run = {
+            $out = python (Join-Path $SkillDir 'tests/test_revision_kit.py') 2>&1 | Out-String
+            if ($out -notmatch 'KIT PY TESTS PASS') { throw "kit python tests did not pass: $($out.Trim().Split("`n")[-1])" }
+        }
+    },
+    @{
+        Name = 'revision_g4_kit: g4-kit.mjs prints G4 KIT PASS (SKIPPED when Playwright is missing)'
+        Run = {
+            # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
+            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
+            if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g4_kit: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
+            $out = node (Join-Path $SkillDir 'evals/revision/g4-kit.mjs') 2>&1 | Out-String
+            if ($out -notmatch 'G4 KIT PASS') { throw "g4 kit check failed: $($out.Trim().Split("`n")[-1])" }
         }
     }
 )

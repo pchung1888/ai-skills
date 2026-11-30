@@ -149,8 +149,12 @@ class InjectTests(RevisionCase):
 
     def test_second_run_changes_nothing(self):
         _, first_out, first_text, _ = self.inject(PLAIN_PAGE)
-        second_out = self.work / "second.html"
-        exit_code, output = self.run_revision("inject", first_out, "--out", second_out)
+        # data-rev-doc follows the --out stem and data-rev-source the input name; keep both as in run one
+        second_in = self.work / "again" / "page.html"
+        second_out = self.work / "again" / first_out.name
+        second_in.parent.mkdir()
+        second_in.write_bytes(first_out.read_bytes())
+        exit_code, output = self.run_revision("inject", second_in, "--out", second_out)
         self.assertEqual(exit_code, 0, "second inject must exit 0: " + output[-200:])
         self.assertEqual(second_out.read_text(encoding="utf-8"), first_text, "inject must be idempotent")
 
@@ -170,7 +174,7 @@ class InjectTests(RevisionCase):
     def test_html_tag_attributes(self):
         _, _, injected, _ = self.inject(PLAIN_PAGE, "garden.html")
         html_tag = injected[injected.find("<html"):injected.find(">", injected.find("<html")) + 1]
-        self.assertRegex(html_tag, r'data-rev-doc="garden-[0-9a-f]{8}"')
+        self.assertRegex(html_tag, r'data-rev-doc="out-garden-[0-9a-f]{8}"')   # the page id follows the --out file (out-garden.html)
         self.assertIn('data-rev-default="on"', html_tag)
         self.assertIn('data-rev-source="garden.html"', html_tag)
 
@@ -301,6 +305,38 @@ class ReportTests(RevisionCase):
         exit_code, output = self.report([row_without_verdict])
         self.assertNotEqual(exit_code, 0, "a pin with no verdict must fail")
         self.assertTrue(output.strip().splitlines()[-1].startswith("REVISE REPORT FAIL:"))
+
+    def report_with_v1(self, row_list, v2_text):
+        ledger_file = self.write("pins.json", json.dumps(row_list))
+        v1_file = self.write("saved.html", V1_PAGE)
+        v2_file = self.write("v2.html", v2_text)
+        return self.run_revision("report", ledger_file, v2_file, "--v1", v1_file)
+
+    def test_done_pin_with_unchanged_target_fails(self):
+        rows = [self.ledger_row("urn:a", "intro-p-1", "done"), self.ledger_row("urn:b", "intro-h-1", "kept")]
+        exit_code, output = self.report_with_v1(rows, V1_PAGE)
+        self.assertNotEqual(exit_code, 0, "a done pin that changed nothing must fail")
+        self.assertIn("unchanged: pin urn:a", output)
+        self.assertNotIn("urn:b", output, "a kept pin may stay unchanged")
+        self.assertTrue(output.strip().splitlines()[-1].startswith("REVISE REPORT FAIL:"))
+
+    def test_done_pin_with_changed_target_passes(self):
+        rows = [self.ledger_row("urn:a", "intro-p-1", "done")]
+        changed = V1_PAGE.replace("Install the widget before you start the demo.", "Install the widget first.")
+        self.assertNotEqual(changed, V1_PAGE, "fixture text must exist in V1_PAGE")
+        exit_code, output = self.report_with_v1(rows, changed)
+        self.assertEqual(exit_code, 0, output[-200:])
+        self.assertEqual(output.strip().splitlines()[-1], "REVISE REPORT OK: 1 pins = 1 done, 0 kept, 0 orphaned")
+
+    def test_unchanged_done_pin_with_proof_passes(self):
+        self.write("proof-a.png", "made up screenshot")
+        row = self.ledger_row("urn:a", "intro-p-1", "done")
+        row["proof"] = "proof-a.png"
+        exit_code, output = self.report_with_v1([row], V1_PAGE)
+        self.assertEqual(exit_code, 0, output[-200:])
+        row["proof"] = "missing.png"
+        exit_code, output = self.report_with_v1([row], V1_PAGE)
+        self.assertNotEqual(exit_code, 0, "a proof path that does not exist must not count")
 
 
 class CssTests(unittest.TestCase):

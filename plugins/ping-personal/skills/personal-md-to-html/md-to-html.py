@@ -26,7 +26,7 @@ VALIDATOR_PATH = HERE / "md-to-html-check.py"
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 HEX_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 
-# Graceful ImportError exit so missing dependency reports per spec §7.3.
+# Graceful ImportError exit so missing dependency reports per spec section 7.3.
 try:
     from markdown_it import MarkdownIt
     from markdown_it.token import Token
@@ -195,7 +195,7 @@ def _arc_transform(state, accent_word: str = ""):
                             child.attrSet("class", "accent")
                             break
 
-    # Third pass: pilcrow paragraph detection — must run after the second pass
+    # Third pass: pilcrow paragraph detection - must run after the second pass
     # so that pills and accent transforms don't interfere with class assignment.
     apply_pilcrow(state.tokens)
 
@@ -235,7 +235,7 @@ def assemble(title: str, eyebrow: str, body_html: str, code_accent: str | None, 
             count=1,
         )
     style = tokens + "\n" + components
-    # Task 14: frontmatter accent override — injects after full theme palette so
+    # Task 14: frontmatter accent override - injects after full theme palette so
     # cascade wins without touching any theme file.
     if accent:
         style = style + f"\n:root {{ --arc-accent: {accent}; }}"
@@ -253,7 +253,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--code-accent", default=None)
     parser.add_argument("--revision", choices=("on", "off"), default="off")
+    parser.add_argument("--style", choices=("default", "v2"), default="default")
+    parser.add_argument("--pins", type=Path, default=None)
+    parser.add_argument("--look", default=None, help="with --style v2: add class look-<name> and inline styles/v2/looks/<name>.css")
+    parser.add_argument("--mode", choices=("learn", "present", "draft", "runbook"), default=None,
+                        help="with --style v2: reader mode (frontmatter mode: is the default; learn when neither is set)")
+    parser.add_argument("--quiz", action="store_true", help="with --style v2: add the one Pop quiz section at the end")
     args = parser.parse_args(argv)
+    for flag, used in (("--look", args.look), ("--mode", args.mode), ("--quiz", args.quiz)):
+        if used and args.style != "v2":
+            sys.stderr.write(f"{flag} needs --style v2\n")
+            return 2
 
     text = read_md(args.input)
     fm, body_md = parse_frontmatter(text)
@@ -284,10 +294,23 @@ def main(argv: list[str] | None = None) -> int:
     title = fm.get("title") or args.input.stem
     eyebrow = fm.get("eyebrow", "")
     accent_word = fm.get("accent_word", "")
-    body_html = render_body(body_md, accent_word=accent_word)
-    html = assemble(title, eyebrow, body_html, args.code_accent, theme=theme, accent=accent)
-    if fm.get("interactive", "").lower() == "true" or PLAN_FENCE_RE.search(body_md):
-        html = make_interactive(html, title)
+    if args.style == "v2":
+        # v2: option sheet per idea (tries 1-2), or the pinned figures with --pins (tries 3-4).
+        from styles.v2 import render as _v2
+        # The CLI wins over frontmatter for mode, quiz and look; reader comes from frontmatter only.
+        mode = args.mode or fm.get("mode") or None
+        quiz = args.quiz or fm.get("quiz", "").lower() == "true"
+        html = _v2.render_page(body_md, title, _v2.load_pins(args.pins) if args.pins else None, eyebrow,
+                               args.look or fm.get("look", ""), mode, quiz, fm.get("reader", ""))
+        if not args.pins and 'class="vv-page' not in html:  # a learning page has no pin cards
+            args.revision = "on"  # cards can be pinned
+        if mode == "draft":
+            args.revision = "on"  # draft = present + the revision kit
+    else:
+        body_html = render_body(body_md, accent_word=accent_word)
+        html = assemble(title, eyebrow, body_html, args.code_accent, theme=theme, accent=accent)
+        if fm.get("interactive", "").lower() == "true" or PLAN_FENCE_RE.search(body_md):
+            html = make_interactive(html, title)
 
     out_path = args.out or args.input.with_suffix(".html")
     out_path.write_bytes(html.encode("utf-8"))

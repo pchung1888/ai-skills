@@ -2,7 +2,7 @@
 
 Usage: python test_revision_fixes.py
 Needs Node with Playwright: set NODE_PATH to a node_modules folder that holds playwright.
-Example: NODE_PATH=D:/playground/gstack/gstack/node_modules
+Example: NODE_PATH=C:/Program Files/nodejs/node_modules
 Each test drives headless Chromium on a made-up page built with revision.py inject.
 The last line is REVISION FIX TESTS PASS or REVISION FIX TESTS FAIL.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 
 SKILLS_DIR = Path(__file__).resolve().parents[2]
 REVISION_PY = SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.py"
-DEFAULT_NODE_PATH = "D:/playground/gstack/gstack/node_modules"
+DEFAULT_NODE_PATH = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()  # global npm folder
 
 PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Tea Notes</title></head><body>
@@ -117,17 +117,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await open(pagePath);
     await page.evaluate(() => {
       const p = document.querySelectorAll("section p")[0];
-      const a = window.__rev.place(p, "click"); a.text = "Plain note"; a.state = "open";
-      const b = window.__rev.place(p, "click"); b.text = "Kept note"; b.state = "open";
+      const a = window.__rev.place(p, "click"); a.text = "Plain note"; a.state = "hidden";
+      const b = window.__rev.place(p, "click"); b.text = "Opened note"; b.state = "hidden";
       window.__rev.save(); window.__rev.sync();
     });
-    await page.evaluate(() => {
-      const note = [...document.querySelectorAll("#rev-layer .rev-note")][0];
-      const kp = [...note.querySelectorAll("button")].find((x) => x.textContent === "Keep open");
-      kp.click();
-      window.__rev.flush();
-    });
-    await page.evaluate(() => { for (const p of window.__rev.state.pins) p.state = "open"; window.__rev.save(); window.__rev.flush(); });
+    // open only the second pin through the UI, so this tab remembers it; the first stays folded
+    await page.locator("#rev-layer button.rev-pin").nth(1).click();
+    await page.evaluate(() => window.__rev.flush());
     await page.reload();
     await page.waitForSelector("html[data-rev-mounted]");
     await sleep(500);
@@ -220,7 +216,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await pg.locator("#rev-layer .rev-note textarea").focus();
     await pg.keyboard.press("Escape");
     out.escGone = await pg.evaluate(() => ({ pins: window.__rev.state.pins.length, inBar: !!document.activeElement.closest("#rev-toolbar") }));
-    // row 2: Show all opens post-its without Keep open, so a new post-it still folds them
+    // row 2: Show all opens the post-its, and a new post-it leaves them open (no Keep open button exists)
     pg = await fresh();
     await pg.evaluate(() => {
       const ps = document.querySelectorAll("#brew p");
@@ -231,6 +227,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     out.shownAll = await pg.locator("#rev-layer .rev-note").count();
     await pg.evaluate(() => { window.__rev.place(document.querySelectorAll("#serve p")[0], "click"); });
     out.afterNewOne = await pg.evaluate(() => window.__rev.state.pins.filter((p) => p.state !== "hidden").length);
+    out.keepOpenButtons = await pg.evaluate(() => [...document.querySelectorAll("#rev-layer button, #rev-panel button")].filter((x) => x.textContent === "Keep open").length);
     // row 11: Enter on the focused Edit button activates it and does not place a pin
     pg = await fresh();
     await pg.evaluate(() => { const pin = window.__rev.place(document.querySelectorAll("#brew p")[0], "click"); pin.text = "Saved note"; pin.state = "open"; window.__rev.save(); window.__rev.sync(); });
@@ -322,8 +319,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     out.hiAfterAlt = await pg.evaluate(() => { const h = document.querySelector(".rev-hi"); return h ? h.getBoundingClientRect().height : 0; });
   } else if (mode === "t97keep") {
     await open(pagePath);
-    await page.evaluate(() => { const pin = window.__rev.place(document.querySelector("#keep1"), "click"); pin.text = "Kept note"; pin.state = "open"; window.__rev.save(); window.__rev.sync(); });
-    await page.evaluate(() => { [...document.querySelectorAll("#rev-layer .rev-note button")].find((x) => x.textContent === "Keep open").click(); });
+    await page.evaluate(() => { const pin = window.__rev.place(document.querySelector("#keep1"), "click"); pin.text = "Opened note"; pin.state = "hidden"; window.__rev.save(); window.__rev.sync(); });
+    await page.locator("#rev-layer button.rev-pin").first().click();
+    out.keepOpenButtons = await page.evaluate(() => [...document.querySelectorAll("#rev-layer button, #rev-panel button")].filter((x) => x.textContent === "Keep open").length);
     require("fs").writeFileSync(savedPath, await page.evaluate(() => window.__rev.exportHtml()));
     const q = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
     await q.goto(url(savedPath)); await q.waitForSelector("html[data-rev-mounted]"); await sleep(400);
@@ -433,12 +431,12 @@ class PostItLayoutTests(unittest.TestCase):
     def test_t88_row1_stacked_postits_do_not_overlap_at_full_size(self):
         self.assertEqual(self.stack["overlap"], 0)
 
-    def test_t89_fold_rule_only_the_newest_postit_stays_open_and_none_overlap(self):
-        # placing a post-it folds the others (T82 fold rule), so 3 placed pins leave 1 open
-        self.assertEqual(self.stack["count"], 1)
+    def test_t89_notes_stay_open_beside_each_other_and_none_overlap(self):
+        # notes stay open on their own (no fold rule), so 3 open pins show 3 notes
+        self.assertEqual(self.stack["count"], 3)
         self.assertEqual(self.stack["overlap"], 0)
 
-    def test_t89_saved_postits_load_folded_unless_keep_open_is_set(self):
+    def test_t89_saved_postits_load_folded_except_notes_this_tab_had_open(self):
         out = run_browser("foldload", self.page)["fold"]
         self.assertEqual(sorted(out["states"]), ["hidden", "open"])
         self.assertEqual(out["notes"], 1)
@@ -483,9 +481,10 @@ class ReviewRowTests(unittest.TestCase):
     def test_t96_row1_esc_on_a_removed_pin_focuses_the_tool_bar(self):
         self.assertEqual(self.out["escGone"], {"pins": 0, "inBar": True})
 
-    def test_t96_row2_show_all_does_not_set_keep_open(self):
+    def test_t96_row2_show_all_opens_notes_and_a_new_note_leaves_them_open(self):
         self.assertEqual(self.out["shownAll"], 2)
-        self.assertEqual(self.out["afterNewOne"], 1)
+        self.assertEqual(self.out["afterNewOne"], 3)
+        self.assertEqual(self.out["keepOpenButtons"], 0)
 
     def test_t96_row4_gutter_comment_says_284_px(self):
         source = (SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.js").read_text(encoding="utf-8")
@@ -549,8 +548,9 @@ class FixNowT97Tests(unittest.TestCase):
         self.assertIn("scale(1.08)", pulse)
         self.assertNotIn("scale(1.18)", pulse)
 
-    def test_t97_row8_saved_copy_keeps_the_keep_open_setting(self):
-        self.assertEqual(self.keep["reopened"], {"states": ["open"], "notes": 1})
+    def test_t97_row8_saved_copy_loads_folded_in_a_new_tab_and_has_no_keep_open_button(self):
+        self.assertEqual(self.keep["keepOpenButtons"], 0)
+        self.assertEqual(self.keep["reopened"], {"states": ["hidden"], "notes": 0})
 
     def test_t104_row1_layout_note_removes_compact_before_reading_height(self):
         source = (SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.js").read_text(encoding="utf-8")
@@ -573,9 +573,10 @@ class FixNowT97Tests(unittest.TestCase):
         self.assertTrue(text.index("right") < text.index("left") < text.index("above") < text.index("below") < text.index("compact"))
         self.assertIn("wide target", text)
 
-    def test_t104_row4_newer_embedded_pin_without_keep_open_drops_the_stale_keep(self):
+    def test_t104_row4_no_keep_open_button_or_keep_store_in_the_source(self):
         source = (SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.js").read_text(encoding="utf-8")
-        self.assertIn("else delete s.keep[e.id]", source)
+        self.assertNotIn("Keep open", source)
+        self.assertNotIn("s.keep[", source)
 
     def test_t112_clear_all_records_embedded_pins_as_deleted(self):
         source = (SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.js").read_text(encoding="utf-8")

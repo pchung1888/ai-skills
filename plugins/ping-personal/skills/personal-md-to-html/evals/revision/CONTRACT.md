@@ -10,4 +10,4 @@
 | walk | `python S/personal-htsw/walk/walk-build.py E/fixtures/walk.json --out <tmp>/walk.html` |
 
 Run with `node E/run-gates.mjs [--steps a,b] [--list] [--require a,b] [--selftest]`.
-Playwright is found through NODE_PATH, then `REV_PW_DIR`, then `D:/playground/gstack/gstack/node_modules`.
+Playwright is found through NODE_PATH, then `REV_PW_DIR`, then the global npm folder (`npm root -g`).

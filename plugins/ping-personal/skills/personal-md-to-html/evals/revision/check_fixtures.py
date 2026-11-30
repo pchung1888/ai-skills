@@ -8,7 +8,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 FX = HERE / "fixtures"
 REPO = HERE.parents[5]
-FILES = ["old-plain.html", "old-script.html", "interactive.md", "walk.json", "placement.html", "targets.json"]
+FILES = ["old-plain.html", "old-script.html", "interactive.md", "walk.json", "placement.html", "targets.json", "kit-plain.html", "kit-hostile.html"]
 GATE1 = ["h", "p", "li", "btn", "img", "tbl", "code", "dia"]
 bad = []
 

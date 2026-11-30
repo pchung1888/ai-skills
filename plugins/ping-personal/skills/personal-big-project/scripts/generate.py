@@ -34,6 +34,9 @@ inputs.json (written at start step 1; read by every script). Example:
   effort / reviewEffort: worker effort and critic-judge/code-review effort, asked at the door. Example: "low", "medium"
   baselineChangesApproved: baselined files the plan must change, approved by the owner at the door.
          check_run.py accepts their change. Example: ["web/MasterInclude.asp"]
+  holidays / workdayPct: the quota pace (run_state.py). holidays lists days off before the weekly reset, asked at
+         start (default none: Mon-Fri are workdays); workdayPct is the weekly % one workday needs (default 15).
+         Example: "holidays": ["2026-12-24"], "workdayPct": 15
   protectedBranches: branches no agent may push, from pre-flight check 14: the target branch of every open
          review request (pushing to it can merge the request). log_row.py effect --kind push refuses them.
          Example: ["feature/123"]
@@ -313,6 +316,28 @@ def check_tools(t, state_dir):
                  "tool; give the task to an agent that has it, or reword the brief")
 
 
+# A search command aimed at the filesystem root or a bare drive root ("find / ...", "rg x C:\").
+ROOT_SEARCH = re.compile(r"\b(find|rg|grep|fd|gci|Get-ChildItem|Select-String)\b[^\n;|&]*?\s[\"']?(/|[A-Za-z]:[\\/]?)[\"']?(?=\s|$|[)\"'])", re.I)
+INDEX_WRITE = re.compile(r"\bgit\s+stash\b", re.I)
+
+
+def check_hygiene(t, state_dir):
+    """Refuse a brief or check that searches from a drive root, and git stash in a task that does not commit:
+    one run's stray root search held about 412K handles, and a polish task stashed the shared tree."""
+    brief = t.get("text", "") + "\n" + plan_section(state_dir, t["id"])
+    checks = t.get("check") if isinstance(t.get("check"), list) else [t.get("check") or ""]
+    for text in [brief, *checks]:
+        m = ROOT_SEARCH.search(str(text))
+        if m:
+            fail(f"task {t['id']}: '{m.group(0).strip()}' searches from a drive root or the filesystem root; "
+                 "search inside the repo instead")
+    if not t.get("commits"):
+        for m in INDEX_WRITE.finditer(brief):
+            if not NEGATED.search(brief[max(0, m.start() - 40):m.start()]):
+                fail(f"task {t['id']}: its brief runs git stash, but the task does not commit; "
+                     "only a committing task may write the git index")
+
+
 def check_task(t, n, state_dir, write_checks=True, advisor=None):
     for k in ("id", "agent", "phase"):
         if not t.get(k):
@@ -323,6 +348,16 @@ def check_task(t, n, state_dir, write_checks=True, advisor=None):
     if kind not in ("task", "review"):
         fail(f"task {t['id']}: kind must be 'task' or 'review'")
     review = kind == "review"
+    if "blind" in t and not isinstance(t["blind"], bool):
+        fail(f"task {t['id']}: blind must be true or false")
+    if t.get("blind"):
+        if not review:
+            fail(f"task {t['id']}: blind is for review steps only (kind: review)")
+        if not str(t.get("text", "")).strip():
+            fail(f"blind review step {t['id']} needs its text: name the evidence folder it reads (it gets no plan section)")
+        if re.search(r"status\.md|plan\.md", t["text"], re.I):
+            fail(f"blind review step {t['id']}: its text names the run's status file or plan; a blind seat reads only the evidence")
+    check_hygiene(t, state_dir)
     check_agent(t["agent"], f"task {t['id']}", critic=review)
     if review and (t.get("commits") or t.get("needs") or "check" in t or "passLine" in t):
         fail(f"review step {t['id']}: a review step only returns findings; it takes no commits, needs, check or "
@@ -419,7 +454,8 @@ def stage_body(spec, state_dir, write_checks=True, advisor=None):
                 fail(f"task {t['id']} needs a task in the same or a later step")
             if t.get("kind") == "review":  # read-only agent: findings only, no verifier, no commit
                 calls.append(f"reviewStep({json.dumps(t['id'])}, {json.dumps(t['agent'])}, {json.dumps(t['phase'])}, "
-                             f"{json.dumps(t.get('text', ''))}, {'undefined' if model == 'WORKER_MODEL' else model})")
+                             f"{json.dumps(t.get('text', ''))}, {'undefined' if model == 'WORKER_MODEL' else model}"
+                             f"{', true' if t.get('blind') else ''})")
                 continue
             calls.append(f"run({json.dumps(t['id'])}, {json.dumps(t['agent'])}, {json.dumps(t['phase'])}, {model}, "
                          f"{json.dumps(needs)}, {json.dumps(bool(t.get('commits')))}, {json.dumps(t.get('text', ''))}, "

@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en" data-rev-kit data-rev-theme="day">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Revision kit</title>
+<script>if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.setAttribute("data-rev-theme", "night");</script>
+<!--KIT:CSS-->
+<style>
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--rev-ui-bg); color: var(--rev-ui-ink); font: 16px/1.5 system-ui, sans-serif; }
+.kit-card { box-sizing: border-box; width: min(34rem, 92vw); padding: 2.5rem 2rem; text-align: center; border: 2px dashed var(--rev-ui-edge); border-radius: 16px; box-shadow: var(--rev-shadow); }
+.kit-card[data-kit-over] { border-color: var(--rev-pin); }
+.kit-card h1 { margin: 0 0 .5rem; font-size: 1.4rem; }
+.kit-card p { margin: .4rem 0; }
+.kit-card .rev-btn { display: inline-block; width: auto; height: auto; margin: 1rem 0 .5rem; padding: .5rem 1.2rem; border: 2px solid var(--rev-ui-edge); }
+.kit-msg { min-height: 1.5em; font-weight: 600; }
+.kit-msg[data-kit-kind="ok"] { color: var(--rev-ok); }
+.kit-msg[data-kit-kind="error"] { color: var(--rev-warn); }
+.kit-warn { color: var(--rev-warn); }
+.kit-build { font-size: .75rem; opacity: .6; }
+</style>
+</head>
+<body>
+<main class="kit-card" data-kit-drop>
+  <h1>Revision kit</h1>
+  <p>Drop an .html page anywhere on this window. You get back one file with revision mode inside.</p>
+  <button type="button" class="rev-btn" id="kit-pick">Choose file</button>
+  <input type="file" id="kit-file" accept=".html,.htm" hidden>
+  <div role="status" aria-live="polite">
+  <p class="kit-msg" id="kit-msg"></p>
+  <p class="kit-warn" id="kit-warn"></p>
+  </div>
+  <p class="kit-build">Build <span id="kit-build"><!--KIT:BUILD--></span></p>
+</main>
+<script>
+(function () {
+  var card = document.querySelector(".kit-card"), msg = document.getElementById("kit-msg");
+  var warn = document.getElementById("kit-warn"), input = document.getElementById("kit-file");
+  function say(text, kind) { msg.textContent = text; msg.setAttribute("data-kit-kind", kind || ""); }
+
+  /* Decode bytes: byte order mark, then a charset in the first 1024 bytes, then UTF-8. */
+  function decode(bytes) {
+    var label = "utf-8";
+    if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) label = "utf-8";
+    else if (bytes[0] === 0xFF && bytes[1] === 0xFE) label = "utf-16le";
+    else if (bytes[0] === 0xFE && bytes[1] === 0xFF) label = "utf-16be";
+    else {
+      var head = new TextDecoder("latin1").decode(bytes.subarray(0, 1024));
+      var m = /charset\s*=\s*["']?\s*([\w.:-]+)/i.exec(head);
+      if (m) label = m[1];
+    }
+    var dec;
+    try { dec = new TextDecoder(label); } catch (e) { dec = new TextDecoder("utf-8"); }
+    return { text: dec.decode(bytes), utf8: /^utf-?8$/i.test(dec.encoding) };
+  }
+
+  /* Body text without script, style, template and revision UI, whitespace collapsed. */
+  function contentText(d) {
+    var c = d.body.cloneNode(true);
+    c.querySelectorAll("script,style,template,[data-rev-ui]").forEach(function (n) { n.remove(); });
+    return c.textContent.replace(/\s+/g, " ").trim();
+  }
+
+  function fnv(text) {
+    var h = 0x811c9dc5, b = new TextEncoder().encode(text);
+    for (var i = 0; i < b.length; i++) { h ^= b[i]; h = Math.imul(h, 0x01000193) >>> 0; }
+    return ("00000000" + h.toString(16)).slice(-8);
+  }
+
+  function own(sel) { return document.querySelector(sel).textContent; }
+
+  async function handle(file) {
+    warn.textContent = "";
+    try {
+      await window.__revReady; // a packed runtime defines window.__rev a few ms after load
+      var got = decode(new Uint8Array(await file.arrayBuffer()));
+      if (!/\.html?$/i.test(file.name) && !/<html|<!doctype html|<body/i.test(got.text.slice(0, 4096))) {
+        say("That is not an HTML file. Drop a .html page.", "error");
+        return;
+      }
+      var parsed = new DOMParser().parseFromString(got.text, "text/html");
+      var root = parsed.documentElement, before = contentText(parsed);
+      parsed.querySelectorAll('[data-rev="css"],[data-rev="snap"],[data-rev="js"]').forEach(function (n) { n.remove(); });
+      parsed.querySelectorAll('meta[http-equiv="refresh" i]').forEach(function (n) { n.remove(); });
+      root.removeAttribute("data-rev-kit");
+      window.__rev.stampIds(root);
+      var stem = file.name.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]+/g, "-") || "page";
+      root.setAttribute("data-rev-doc", stem + "-" + fnv(before));
+      root.setAttribute("data-rev-default", "on");
+      root.setAttribute("data-rev-source", file.name);
+      if (!got.utf8) {
+        parsed.querySelectorAll('meta[charset],meta[http-equiv="content-type" i]').forEach(function (n) { n.remove(); });
+        var meta = parsed.createElement("meta");
+        meta.setAttribute("charset", "utf-8");
+        parsed.head.insertBefore(meta, parsed.head.firstChild);
+      }
+      var refs = 0;
+      parsed.querySelectorAll("link[href],script[src],img[src]").forEach(function (n) {
+        var v = (n.getAttribute("href") || n.getAttribute("src") || "").trim();
+        if (v && !/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(v)) refs++;
+      });
+      var css = parsed.createElement("style"), snap = parsed.createElement("script"), js = parsed.createElement("script");
+      // A packed js block fills the css block at load, so the output gets the empty css block the packed runtime expects.
+      var packed = /^\s*\/\* rev-pack:/.test(own('script[data-rev="js"]'));
+      css.setAttribute("data-rev", "css"); css.textContent = packed ? "" : own('style[data-rev="css"]');
+      snap.setAttribute("data-rev", "snap"); snap.textContent = own('script[data-rev="snap"]');
+      js.setAttribute("data-rev", "js"); js.textContent = own('script[data-rev="js"]');
+      parsed.head.appendChild(css);
+      var ref = null;
+      for (var n = parsed.body.lastChild; n; n = n.previousSibling) {
+        if (n.nodeType === 1 && n.tagName === "SCRIPT") ref = n;
+        else if (n.nodeType === 3 && !n.data.trim()) continue;
+        else break;
+      }
+      parsed.body.insertBefore(snap, ref);
+      parsed.body.appendChild(js);
+      var out = "<!DOCTYPE html>\n" + root.outerHTML;
+      if (contentText(new DOMParser().parseFromString(out, "text/html")) !== before) {
+        say("Stopped: the page text changed while adding revision mode. Nothing was saved.", "error");
+        return;
+      }
+      var name = stem + ".revision.html";
+      var url = URL.createObjectURL(new Blob([out], { type: "text/html" }));
+      var a = document.createElement("a");
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+      say("Saved " + name + ". Send that one file.", "ok");
+      if (refs) warn.textContent = "This page loads " + refs + " files next to it. They do not travel with the one file.";
+    } catch (e) {
+      say("Could not read that file: " + e.message, "error");
+    }
+  }
+
+  document.addEventListener("dragover", function (e) { e.preventDefault(); card.setAttribute("data-kit-over", ""); });
+  document.addEventListener("dragleave", function () { card.removeAttribute("data-kit-over"); });
+  document.addEventListener("drop", function (e) {
+    e.preventDefault();
+    card.removeAttribute("data-kit-over");
+    var f = e.dataTransfer && e.dataTransfer.files[0];
+    if (f) handle(f);
+  });
+  document.getElementById("kit-pick").addEventListener("click", function () { input.click(); });
+  input.addEventListener("change", function () {
+    if (input.files[0]) handle(input.files[0]);
+    input.value = "";
+  });
+})();
+</script>
+<!--KIT:JS-->
+</body>
+</html>

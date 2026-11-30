@@ -14,11 +14,11 @@ const fx = path.join(here, "fixtures");
 const outDir = path.join(here, "baseline");
 const check = process.argv.includes("--check");
 
-// Playwright lookup: NODE_PATH entries, env REV_PW_DIR, then the gstack install.
+// Playwright lookup: NODE_PATH entries, env REV_PW_DIR, then the global npm folder.
 function loadPlaywright() {
   const dirs = (process.env.NODE_PATH || "").split(path.delimiter).filter(Boolean);
   if (process.env.REV_PW_DIR) dirs.push(process.env.REV_PW_DIR);
-  dirs.push("D:/playground/gstack/gstack/node_modules");
+  dirs.push((process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules")));
   for (const d of dirs) {
     try { return createRequire(path.join(d, "x.js"))("playwright"); } catch (e) { /* next */ }
   }

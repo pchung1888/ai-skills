@@ -107,18 +107,18 @@ test('snapshot carries codex windows', () => {
   ])
 })
 
-test('render: cwd status fields wide and narrow; Codex never on the band (decision 27)', () => {
+test('render: Branch row status fields wide and narrow; Codex never on the band (decision 27)', () => {
   const status = { branch: 'topic/mod', defaultBranch: 'main', mem: '39/63G', codex: parseCodex(LOG, NOW) }
   const step = { thinking: 'medium', cacheHitPct: 98 }
   const base = { surface: 'terminal', nowMs: NOW, cwd: 'D:/work/demo-repo', status, step }
   const w = layout(undefined, { ...base, bodyColumns: 140 })!.map(r => rowText(r).slice(1))
   expect(w.join('\n')).not.toContain('codex')
   expect(w[0]).toContain('-- think medium  | ctx') // thinking sits beside the model name
-  expect(w[1]).toBe('Session  branch topic/mod from main  dir D:/.../demo-repo  cache 98%  mem 39/63G')
+  expect(w[1]).toBe('Branch   topic/mod from main  cache 98%  mem 39/63G')
   const n = layout(undefined, { ...base, bodyColumns: 90 })!.map(r => rowText(r).slice(1))
-  expect(n[1]).toBe('Session  branch topic/mod from main  cache 98%')
+  expect(n[1]).toBe('Branch   topic/mod from main  cache 98%')
   const none = layout(undefined, { ...base, status: { branch: '-', defaultBranch: '-' }, step: undefined, bodyColumns: 140 })!.map(r => rowText(r).slice(1))
   const t = layout(undefined, { ...base, bodyColumns: 70 })!.map(r => rowText(r).slice(1))
   expect(t[0]).toContain('think medium') // kept on a narrow band too
-  expect(none[1]).toBe('Session  branch -  dir D:/.../demo-repo  cache  --')
+  expect(none[1]).toBe('Branch   -  cache  --')
 })
