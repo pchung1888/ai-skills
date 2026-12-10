@@ -245,6 +245,8 @@ figcaption{color:var(--muted);font-size:var(--fs-1);margin-top:var(--s3);line-he
 figcaption.arrows{margin-bottom:var(--s3)}
 .fig{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .fig svg{display:block;margin:0 auto;height:auto;width:100%;min-width:560px;max-width:780px}
+/* A figure that sits directly in a section fills the content width, so no empty band is left beside it. */
+section.sec>figure>.fig:not(.flowfig)>svg{max-width:none}
 .legend{display:flex;flex-wrap:wrap;gap:var(--s3);font-size:var(--fs-1);color:var(--ink2);margin-top:var(--s3)}
 .legend span{display:inline-flex;gap:8px;align-items:center}
 .legend i{width:14px;height:14px;border-radius:4px;display:inline-block}

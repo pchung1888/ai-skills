@@ -4,7 +4,9 @@ the same shape and nothing is left unfilled. Refuses to write output that still 
   python generate.py tick  --state-dir docs/proj-123/autopilot
       -> <state-dir>/tick-prompt.txt (the CronCreate prompt)
   python generate.py stage --state-dir docs/proj-123/autopilot --spec <state-dir>/stages/s4.json
-      -> <state-dir>/stages/s4.js (the Workflow script; launch it with scriptPath)
+      -> <state-dir>/stages/s4.js (the Workflow script; launch it with scriptPath). It also signs (log_row.py
+         signoff) every check file the stage's checks name that already differs from baseCommit, so the verifier
+         reads only a later edit as CHECK EDITED.
 
 inputs.json (written at start step 1; read by every script). Example:
   {"goal": "PROJ-123 invoice fixes", "repoPath": "D:\\\\work\\\\myrepo", "branch": "topic/123-fixes",
@@ -63,9 +65,13 @@ Stage spec (one per stage). A step is a task, or a list of 1-2 tasks run in para
         <state-dir>/plan.md (example: "## Task T3 - install"), else this fails naming the task.
   check: REQUIRED. The task's own fast, scoped check command (one test file, one script), never the full done
         command. The verifier runs this command. Example: "python -m pytest tests/test_invoice.py -q".
-        A string that chains commands with " ; ", " && ", " || " or a newline is refused: a hand-joined chain
-        hides which part failed and behaves differently in cmd, bash and PowerShell. Give a list instead:
-        "check": ["python -m pytest tests/test_a.py -q", "python tools/lint.py"]. For a list, generate.py writes
+        A string that chains commands with " ; ", " && ", " || " or a newline OUTSIDE quotes and parentheses is
+        refused: a hand-joined chain hides which part failed and behaves differently in cmd, bash and PowerShell.
+        "(cd e2e && npx playwright test)" and "set X=1 && cmd" are one command. Give a list instead:
+        "check": ["python -m pytest tests/test_a.py -q", "python tools/lint.py"]. A list command written
+        "fails: <cmd>" must exit non-zero (a RED test beside passing commands). A check holding a placeholder
+        (TBD, TODO, <...>) is refused, and so is a check script that does not exist unless the task's brief names
+        it (the task writes it). The task's agent needs Bash to run its check. For a list, generate.py writes
         <state-dir>/checks/<task id>.json and replaces the check with
         python "<skill>/scripts/run_check.py" "<that json>", and sets passLine to "<id> CHECK PASS".
         Each command runs in order through the shell (cmd.exe on Windows) and all must exit 0.
@@ -87,8 +93,9 @@ Stage spec (one per stage). A step is a task, or a list of 1-2 tasks run in para
         passed AND its last line, trimmed, equals this.
   kind: "task" (default) or "review". A review step is a read-only agent (ms-mario, a judge seat, Explore,
         codex:codex-rescue) that returns findings inside the stage; run_state.py saves them to reviews/<id>.md
-        and counts the open HIGH/CRITICAL ones. It has no check, passLine, needs or commits, needs no Write
-        tool, and passes once it answers. Example: {"id": "J1", "agent": "ping-personal:ms-mario",
+        and counts the open HIGH/CRITICAL ones only when the stage ends, so a later task in the SAME stage that
+        names the review id or reviews/ is refused (put it in the next stage). It has no check, passLine, needs or
+        commits, needs no Write tool, and passes once it answers. Example: {"id": "J1", "agent": "ping-personal:ms-mario",
         "phase": "Judge", "kind": "review", "text": "judge the plan against GOAL-BRIEF.md", "estimateK": 30}
   reviewer: agent for the fresh-eyes review (default ping-personal:iris).
 Per spec (optional):
@@ -117,7 +124,10 @@ MAX_PARALLEL = 2  # leaves room for the background reporter so the box never run
 OTHER_AGENTS = ("general-purpose", "Explore", "Plan")  # agents with no file in agents/
 CRITIC_ONLY = ("codex:codex-rescue",)  # allowed as domainCritic, never as a task agent or reviewer
 READ_ONLY_AGENTS = ("Explore", "Plan")  # cannot run git or write files
-CHAINED = re.compile(r" ; | && | \|\| |\n")  # a hand-joined chain of commands in one string
+ENV_SET = re.compile(r"^(set\s+\w+=|export\s+\w+=|\$env:\w+\s*=)", re.I)  # sets a variable for the next command
+FAILS = "fails: "  # a check command written "fails: <cmd>" must exit non-zero (a RED test beside passing commands)
+PLACEHOLDER_CHECK = re.compile(r"\b(TBD|TODO|XXX|FIXME)\b|<[^<>]+>|\?\?\?")
+CHECK_FILE = re.compile(r"\.(py|ps1|js|mjs|cjs|ts|sh|cmd|bat)$", re.I)
 REPORT_EVERY = (10, 15, 20, 30, 60)  # minutes that divide the hour, so the tick fires at fixed minutes
 
 
@@ -241,11 +251,53 @@ def has_plan_heading(state_dir, task_id):
     return re.search(rf"^#+ .*Task {re.escape(task_id)}\b", text, re.M) is not None
 
 
+def split_chain(command):
+    """(parts, has_or) of a command split on its TOP-LEVEL ' && ', ' ; ' and newlines. Text inside quotes or
+    parentheses is never split, so "(cd e2e && npx playwright test)" stays whole, and a part that only sets a
+    variable ("set X=1", "export X=1", "$env:X = 1") stays joined to the command after it. has_or: a top-level ' || '."""
+    parts, cur, depth, quote, has_or, i = [], "", 0, None, False, 0
+    seps = (" && ", " ; ", "\n")
+    while i < len(command):
+        ch = command[i]
+        if quote:
+            quote = None if ch == quote else quote
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+        elif depth == 0:
+            if command.startswith(" || ", i):
+                has_or = True
+            sep = next((s for s in seps if command.startswith(s, i)), None)
+            if sep:
+                parts.append((cur, sep))
+                cur, i = "", i + len(sep)
+                continue
+        cur += ch
+        i += 1
+    parts.append((cur, ""))
+    out, carry = [], ""
+    for text, sep in parts:
+        if not text.strip():
+            continue
+        if ENV_SET.match(text.strip()):
+            carry += text.strip() + (sep if sep != "\n" else " && ")
+            continue
+        out.append((carry + text).strip())
+        carry = ""
+    if carry:
+        out.append(carry.rstrip(" &;"))
+    return out, has_or
+
+
 def refuse_chain(command, task_id):
-    if CHAINED.search(command):
-        fail(f"task {task_id}: the check chains commands with ' ; ', ' && ', ' || ' or a newline; a hand-joined chain "
-             "hides which part failed and behaves differently in cmd, bash and PowerShell. "
-             "Give 'check' as a list of commands instead.")
+    parts, has_or = split_chain(command)
+    if len(parts) > 1 or has_or:
+        fail(f"task {task_id}: the check chains commands with ' ; ', ' && ', ' || ' or a newline outside quotes and "
+             "parentheses; a hand-joined chain hides which part failed and behaves differently in cmd, bash and "
+             "PowerShell. Give 'check' as a list of commands instead (plan_to_stage.py splits a plan cell for you).")
 
 
 def prepare_check(t, state_dir, write_checks):
@@ -267,11 +319,20 @@ def prepare_check(t, state_dir, write_checks):
         return  # the missing-check refusal in check_task names it
     for c in commands:
         refuse_chain(c, t["id"])
-    if not isinstance(check, list) and expect == "pass":
+        hole = PLACEHOLDER_CHECK.search(c)
+        if hole:  # an agent once hunted 4 times for a check file that was only a placeholder id
+            fail(f"task {t['id']}: the check '{c}' holds a placeholder ({hole.group(0)}); name the real check file or command")
+    must_fail = [k for k, c in enumerate(commands, 1) if c.startswith(FAILS)]
+    commands = [c[len(FAILS):].strip() if c.startswith(FAILS) else c for c in commands]
+    if must_fail and expect == "fail":
+        fail(f"task {t['id']}: expect fail already makes every command a RED command; drop the '{FAILS}' prefixes")
+    if not isinstance(check, list) and expect == "pass" and not must_fail:
         return
     if "passLine" in t:
         fail(f"task {t['id']}: a list check or RED task gets its passLine from generate.py; remove passLine")
     doc = {"task": t["id"], "commands": commands, "expect": expect}
+    if must_fail:
+        doc["expectFail"] = must_fail
     if t.get("redFile"):
         doc["file"] = t["redFile"].strip()
     path = os.path.abspath(os.path.join(state_dir, "checks", f"{t['id']}.json"))
@@ -338,7 +399,7 @@ def check_hygiene(t, state_dir):
                      "only a committing task may write the git index")
 
 
-def check_task(t, n, state_dir, write_checks=True, advisor=None):
+def check_task(t, n, state_dir, write_checks=True, advisor=None, repo=None):
     for k in ("id", "agent", "phase"):
         if not t.get(k):
             fail(f"step {n} has a task without '{k}'")
@@ -361,7 +422,7 @@ def check_task(t, n, state_dir, write_checks=True, advisor=None):
     check_agent(t["agent"], f"task {t['id']}", critic=review)
     if review and (t.get("commits") or t.get("needs") or "check" in t or "passLine" in t):
         fail(f"review step {t['id']}: a review step only returns findings; it takes no commits, needs, check or "
-             "passLine (put it in an earlier step than the tasks that use its findings)")
+             "passLine (tasks that use its findings go in the next stage: its findings are saved when the stage ends)")
     no_write = t["agent"] in READ_ONLY_AGENTS or \
         (t["agent"] not in OTHER_AGENTS and "Write" not in (agent_tools(t["agent"]) or "Write"))
     if no_write and not review:
@@ -392,11 +453,29 @@ def check_task(t, n, state_dir, write_checks=True, advisor=None):
     for k in ("needs", "resources"):
         if not isinstance(t.get(k, []), list):
             fail(f"task {t['id']}: {k} must be a list")
-    if t.get("commits"):
-        no_bash = t["agent"] in READ_ONLY_AGENTS or \
-            (t["agent"] not in OTHER_AGENTS and "Bash" not in (agent_tools(t["agent"]) or "Bash"))
-        if no_bash:
-            fail(f"task {t['id']}: commits is true but agent {t['agent']} has no Bash tool")
+    no_bash = t["agent"] in READ_ONLY_AGENTS or \
+        (t["agent"] not in OTHER_AGENTS and "Bash" not in (agent_tools(t["agent"]) or "Bash"))
+    if t.get("commits") and no_bash:
+        fail(f"task {t['id']}: commits is true but agent {t['agent']} has no Bash tool")
+    if not review and no_bash:  # an agent with no shell once learned at call 100 that it could not run its check
+        fail(f"task {t['id']}: agent {t['agent']} has no Bash tool, so it cannot run its own check; "
+             "give the task to an agent with Bash (bunny, vex, iris)")
+    if not review and repo and os.path.isdir(repo):
+        missing_check_file(t, state_dir, repo)
+
+
+def missing_check_file(t, state_dir, repo):
+    """Refuse a check that runs a script file which neither exists yet nor is named in the task's own brief."""
+    brief = t.get("text", "") + "\n" + plan_section(state_dir, t["id"])
+    for c in t.get("_commands") or [t.get("check") or ""]:
+        for a, b in re.findall(r'"([^"]+)"|(\S+)', str(c)):
+            name = (a or b).strip("'")
+            if not CHECK_FILE.search(name) or name.startswith("-") or "*" in name:
+                continue
+            full = name if os.path.isabs(name) else os.path.join(repo, name)
+            if not os.path.isfile(full) and os.path.basename(name) not in brief:
+                fail(f"task {t['id']}: its check runs {name}, which does not exist and the task's brief does not say "
+                     "it writes it; give a real check file, or say in the task text that the task writes it")
 
 
 def check_checks(tasks, stage_check):
@@ -416,7 +495,7 @@ def check_checks(tasks, stage_check):
         seen.setdefault(key, t)
 
 
-def stage_body(spec, state_dir, write_checks=True, advisor=None):
+def stage_body(spec, state_dir, write_checks=True, advisor=None, repo=None):
     """(phases, script body) of a stage spec; fails on a bad spec. Task dicts are changed in place (list
     and RED checks become run_check.py commands); write_checks False skips writing the checks JSON files."""
     est = spec.get("estimateTokens")
@@ -431,7 +510,7 @@ def stage_body(spec, state_dir, write_checks=True, advisor=None):
             fail(f"step {n} runs {len(group)} tasks in parallel; the limit is {MAX_PARALLEL}")
         used = {}
         for t in group:
-            check_task(t, n, state_dir, write_checks, advisor)
+            check_task(t, n, state_dir, write_checks, advisor, repo)
             ids.append(t["id"])
             step_of[t["id"]] = n
             for res in (r.strip().lower() for r in t.get("resources", [])):
@@ -441,6 +520,13 @@ def stage_body(spec, state_dir, write_checks=True, advisor=None):
                 used[res] = t["id"]
     if len(ids) != len(set(ids)):
         fail("a task id appears twice in the stage spec")
+    reviews = [t["id"] for g in steps for t in g if t.get("kind") == "review"]
+    for t in (t for g in steps for t in g if t.get("kind") != "review"):  # reviews/<id>.md is saved at stage end
+        brief = t.get("text", "") + "\n" + plan_section(state_dir, t["id"])
+        used = [r for r in reviews if step_of[r] < step_of[t["id"]] and re.search(rf"\b{re.escape(r)}\b|reviews/", brief)]
+        if used:
+            fail(f"task {t['id']} reads the findings of review step {used[0]} in the same stage, but run_state.py saves "
+                 "them to reviews/ only when the stage ends; move the task to the next stage")
     for n, group in enumerate(steps, 1):
         if group[0]["phase"] != current_phase:
             current_phase = group[0]["phase"]
@@ -502,6 +588,37 @@ def stage_body(spec, state_dir, write_checks=True, advisor=None):
     return phases, "\n".join(lines) + "\n"
 
 
+def sign_graders(state_dir, inputs, spec):
+    """Sign every check file the stage's checks name that already differs from baseCommit (the coordinator or an
+    earlier task made it). The verifier then reads only edits made after this point as CHECK EDITED; a grader the
+    coordinator created once stopped a stage as edited although no task had touched it."""
+    import subprocess
+    import log_row
+    import statefiles
+    repo = os.path.join(state_dir, str(inputs["repoPath"]))
+    base = str(inputs["baseCommit"])
+    rows = {r[1] for r in statefiles.table_rows(os.path.join(state_dir, "log", "decisions.md")) if len(r) > 1}
+    names = set()
+    for t in (t for s in spec["steps"] for t in (s if isinstance(s, list) else [s]) if t.get("kind") != "review"):
+        for c in (t.get("_commands") or []) + [t.get("check") or ""]:
+            names.update((a or b).strip("'") for a, b in re.findall(r'"([^"]+)"|(\S+)', str(c)))
+    for name in sorted(names):
+        full = os.path.realpath(name if os.path.isabs(name) else os.path.join(repo, name))
+        if not os.path.isfile(full) or not (CHECK_FILE.search(name) or name.endswith(".json")):
+            continue
+        try:
+            rel = os.path.relpath(full, os.path.realpath(repo)).replace(os.sep, "/")
+        except ValueError:  # another drive than the repo: not a repo file
+            continue
+        if rel.startswith(".."):
+            continue
+        tracked = subprocess.run(["git", "-C", repo, "cat-file", "-e", f"{base}:{rel}"], capture_output=True).returncode == 0
+        same = subprocess.run(["git", "-C", repo, "diff", "--quiet", base, "--", rel], capture_output=True).returncode == 0
+        if (tracked and same) or f"check-signoff: {rel} sha256:{log_row.file_hash(state_dir, rel)}" in rows:
+            continue
+        log_row.signoff(state_dir, rel, f"grader present when stage {spec['name']} was generated; a later edit fails CHECK EDITED")
+
+
 def stage(state_dir, spec_path):
     i = load_inputs(state_dir)
     with open(spec_path, encoding="utf-8-sig") as f:
@@ -512,7 +629,9 @@ def stage(state_dir, spec_path):
     with open(os.path.join(REFS, "stage-workflow.template.js"), encoding="utf-8") as f:
         template = f.read()
     head = template.split("// ---- stage body", 1)[0]
-    phases, body = stage_body(spec, state_dir, advisor=i.get("advisorModel"))
+    repo = os.path.join(state_dir, str(i["repoPath"]))
+    phases, body = stage_body(spec, state_dir, advisor=i.get("advisorModel"), repo=repo)
+    sign_graders(state_dir, i, spec)
     slug = re.sub(r"[^a-z0-9]+", "-", i["goal"].lower()).strip("-")[:24]
     meta = ("export const meta = {\n"
             f"  name: {json.dumps(slug + '-' + spec['name'])},\n"

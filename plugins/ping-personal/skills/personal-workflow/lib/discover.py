@@ -2,7 +2,7 @@
 """discover.py -- emit the PROJECT half of the personal-workflow capability map as JSON.
 
 Reads the FILESYSTEM only. A subprocess cannot see the model's skill registry, so this
-script never emits plugin/built-in skills (ping-personal:*, superpowers:*, gstack, ...).
+script never emits plugin/built-in skills (ping-personal:*, superpowers:*, ...).
 The MODEL folds those in at runtime (see SKILL.md "Discovery").
 
 Defaults point at the HOST project's .claude/skills and .claude/agents (the cwd where the

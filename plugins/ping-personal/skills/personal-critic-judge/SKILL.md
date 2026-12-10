@@ -1,6 +1,6 @@
 ---
 name: personal-critic-judge
-description: Use when the user asks for a judged review of a plan, diff, skill or step output before it ships - /personal-critic-judge, "judge review", "critic judge this" - or when personal-workflow, personal-goal, personal-loop or personal-big-project reaches a review step. Five reviewers find problems from different angles, then one judge rules on every finding against the user's main goal and the subtask under review, and only the real, in-scope "fix now" findings get fixed. Not the vote-based personal-critic-gate.
+description: Use when the user asks for a judged review of a plan, diff, skill or step output before it ships - /personal-critic-judge, "judge review", "critic judge this" - or when personal-workflow, personal-goal, personal-loop or personal-big-project reaches a review step. Five reviewers (six when the Gemini agy CLI is available) find problems from different angles, then one judge rules on every finding against the user's main goal and the subtask under review, and only the real, in-scope "fix now" findings get fixed. Not the vote-based personal-critic-gate.
 ---
 
 # Critic judge
@@ -28,7 +28,9 @@ If the Main goal or the Subtask is missing, stop and ask the user in one line. N
 1. Say the cost. Full run: 5 seats plus the judge, about 750K tokens (measured on a review-response
    run; PROJ-759's smaller diff took 435K, and seven-seat runs took 0.74M to 1.08M). Light run (seats
    1, 2 and 5 plus the judge, for a small subtask): about 290K on PROJ-759, not re-measured since.
-   Seat 5 is in every run: on PROJ-759 it alone found every "fix now" finding.
+   Seat 5 is in every run: on PROJ-759 it alone found every "fix now" finding. Seat 6 (Gemini)
+   joins full and light runs when available; it spends Gemini quota, and only its findings
+   text adds Claude tokens.
 2. For a diff, run `python plugins/ping-personal/skills/personal-critic-gate/lib/floor_guard.py --base <ref>`
    and keep its rows for every brief. Record the reviewed commit as `Reviewed: <sha>`.
 3. Pick seat 3, the domain seat, with personal-critic-gate's "Seat 4 Domain Routing Table": vex
@@ -39,8 +41,11 @@ If the Main goal or the Subtask is missing, stop and ask the user in one line. N
    review that read only code once passed pages that looked nothing like the old ones.
 4. Pick seat 5. Run the codex probe from personal-critic-gate's "Preflight Codex Probe" section.
    If it passes, seat 5 is codex. If not, seat 5 is iris.
+   In the same message run the Gemini probe from its "Preflight Gemini Probe" section
+   (`gemini_seat.py --probe`). A box without agy answers in under a second at no cost.
+   `GEMINI_PROBE_OK` adds seat 6; `GEMINI_UNAVAILABLE` means no seat 6, and the run goes on.
 5. Write the run header: date, artifact, `Reviewed: <sha>`, floor guard result, the domain seat
-   with the keyword that picked it, and seat 5's agent.
+   with the keyword that picked it, seat 5's agent, and `gemini_available: true` or `false`.
 
 ## The seats
 
@@ -54,10 +59,18 @@ the caller caps parallel agents, dispatch them one after another instead.
 | 3 | Domain seat: data shape and SQL safety (vex), or design and reuse (maggie) | vex or maggie |
 | 4 | Security and test coverage | rhea |
 | 5 | Fresh outsider, claim-blind | codex (`--fresh` prompt, via the Agent tool) or iris |
+| 6 | Second outsider (Gemini), claim-blind; only when `gemini_available: true` | `gemini_seat.py --review` |
 
-Seat 5 is claim-blind: it gets only the artifact, the Subtask and a one-line scope in your own
-words. It never gets your summary or your claims ("I fixed X, tests pass"). The user's exact words
-never go to codex.
+Seats 5 and 6 are claim-blind: they get only the artifact, the Subtask and a one-line scope in
+your own words. They never get your summary or your claims ("I fixed X, tests pass"). The user's
+exact words never go to codex or Gemini.
+
+Seat 6 runs through Bash with `run_in_background: true`, next to the Agent seats. Write seat 5's
+brief to a file and run
+`python plugins/ping-personal/skills/personal-critic-gate/lib/gemini_seat.py --review --brief-file <brief.md> --cwd <repo root>`.
+The script withholds Requirement text and `ASK:` cells, refuses a brief holding a secret marker,
+and keeps agy in read-only plan mode. Its findings go to the judge labelled "seat 6 (gemini)",
+like any other seat. Exit 2 or 4 means no seat 6 findings: say so in the header, never stop.
 
 Seat brief (seats 1-4 get the Main goal verbatim, seat 5 gets your one-line scope):
 
@@ -89,7 +102,7 @@ Judge brief:
 You are the judge. You did not write or review this work.
 MAIN GOAL: <the user's words>   SUBTASK: <...>   REVIEW PURPOSE: <...>
 ARTIFACT: <path, diff or text>
-FINDINGS: <all five seats' lists, labelled by seat>
+FINDINGS: <every seat's list (five, or six with Gemini), labelled by seat>
 Rules:
 1. Merge duplicate findings. Two seats raising one finding is a signal, not a vote.
 2. For each finding decide:
@@ -128,6 +141,9 @@ VERDICT: FIX (<n> fix now, <n> flagged, <n> later, <n> never)   or   VERDICT: CL
    and for every gate the fix could touch (the test, the timing, the screenshot), never just "all
    fixed": a fix round once slowed cold load from 63 ms to 112 ms. A row with no fresh output, or
    a failed row, goes back to "later" with a note. The verify pass finds nothing new. That is its whole job.
+   When the verify pass proposes a fix of its own (a pattern, a value, a filter), it first reads the code that
+   makes the data the fix acts on, and shows one real generated value the fix matches. A verify pass once
+   proposed a LIKE pattern that matched none of the generated test codes, which would have reopened the row.
 4. Show the user the verdict line, the final table, the list of fixes made, and any
    "later - flagged for the owner" rows first.
 5. There is no second panel. If the user wants another review, they run the skill again.
@@ -152,6 +168,39 @@ A caller skill (personal-workflow, personal-goal, personal-loop, personal-big-pr
 - "later - flagged for the owner" rows go to the caller's owner list (OWNER-REPORT.md, the beacon,
   or the handoff), never into a question.
 - The caller reads the VERDICT line. A stale `Reviewed: <sha>` (not HEAD) is not a pass.
+
+## Editorial review of pages
+
+Use this preset when the artifact is one or more HTML pages and the Review purpose is leftovers:
+The user moved or deleted sections and asks what is now inconsistent. It runs two seats plus the judge.
+
+Before dispatch, run the taste check and give its output to both seats and the judge:
+
+```bash
+python plugins/ping-personal/skills/personal-htsw/page_taste.py lint <page.html> --rules <rules.json>
+python plugins/ping-personal/skills/personal-htsw/page_taste.py cross <page1.html> <page2.html>
+```
+
+| Seat | Lens | Agent |
+|---|---|---|
+| 1 | Leftover hunter: reads every page and its source spec against the list below | ms-mario |
+| 2 | Cold reader: sees only the pages and fresh screenshots, as a first-time reader would | iris |
+
+Leftover list for seat 1:
+
+- A count that no longer matches ("nine phases" beside seven).
+- A link or sentence that points at a removed section, step or page.
+- A heading with nothing under it.
+- One fact stated twice on a page, or worded two ways across pages.
+- A label, status or name that one page changed and another kept.
+- Text in a source spec that differs from its built page, so a rebuild would undo a fix.
+- A project rule the page breaks (the rules file and `references/page-taste.md` in personal-htsw).
+
+Seat 2 gets full-page screenshots at 1366 and 1920 wide, taken with reduced motion on. Without it,
+sections that fade in on scroll come out blank.
+
+The judge brief, the verify pass and the save rules above apply unchanged. In the verify pass, the
+judge writes the old count and the new count of each fixed phrase, in every file that held it.
 
 ## Not for
 

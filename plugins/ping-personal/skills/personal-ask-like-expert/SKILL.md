@@ -81,17 +81,36 @@ their prompt.
    the term check found a mismatch, the first question is "Did you mean Y?". Ask only for
    facts that change the prompt (their intent, their environment, their limits, their deadline). If
    their intent is still unclear after the term check, say so and offer the `grill` mode
-   instead of guessing. Below the questions, list each unverified claim (see "Honesty"); this
+   instead of guessing. List each unverified claim (see "Honesty") in the appendix; this
    list does not count toward the three.
-10. **Rate line.** End with one line: `Rate it: /personal-ask-like-expert rate <1-5> <note>`.
+10. **Rate line.** One line right after the TL;DR: `Rate it: /personal-ask-like-expert rate <1-5> <note>`.
+
+## Answer length
+
+The user reads one screen. The steps above are the work; the reply shows only what they act on.
+Everything through the end of the TL;DR is about 300 words and never more than 350, not counting
+fenced code blocks (the prompts they paste). Say each point once. Shape, in this order:
+
+1. `## Bottom line`: the real goal and the field, one or two lines.
+2. The checks: one line each for the term check, the status check and the counter-option, and
+   only the blind spots marked missing. Then the four expert answers, one short line each with
+   their tool and method names.
+3. The better prompt, then the counter-option prompt if there is one (fenced code blocks).
+4. The questions only the user can answer (at most three, each with your recommended answer).
+5. `## TL;DR`, at most 5 bullets, then the rate line.
+6. `## Appendix`: the four expert answers in full, the full blind-spot list, the terms, the unverified
+   list and the sources. Never put these before the TL;DR.
+
+Check a saved answer with `python -I ${CLAUDE_SKILL_DIR}/../../evals/answer_cap.py <file>`; it prints
+`ANSWER CAP PASS` or the word count to cut.
 
 ## Honesty
 
 - Label each claim in steps 4 and 5: `EXTRACTED` (from a page you fetched, with URL and the
   date checked), `INFERRED` (from your knowledge, one-sentence basis) or `UNKNOWN`.
 - A status claim (legacy, end of life, version, price, law) with no fetched vendor or
-  primary-doc URL does not stay in steps 4 or 5. Move it to the unverified list under the
-  questions, labelled `INFERRED`, so the user knows to check it.
+  primary-doc URL does not stay in steps 4 or 5. Move it to the unverified list in the
+  appendix, labelled `INFERRED`, so the user knows to check it.
 - Tool and method names stay in the main answer even without a fetched URL. Label an
   unfetched one `INFERRED`. A novice needs the names where the work is described.
 - If you do not know how an expert in this field works, say "I don't know for sure" and stop.

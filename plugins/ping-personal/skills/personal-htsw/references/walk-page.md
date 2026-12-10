@@ -4,6 +4,9 @@ Read this before you write a walk spec. `--walk` is a flag on `now --deep --html
 `walk` mode. You write one JSON file (the walk spec). `walk/walk-build.py` turns it into a page.
 `walk/walk-check.py` scores the page.
 
+Also read `references/page-taste.md` first. It holds the rules for a page the user accepts (figures lead,
+few words, plain titles) and the `page_taste.py` check that every page must pass.
+
 ## When to use --walk
 
 Use it for a plan, process, migration, proposal or decision that a busy reader must follow step
@@ -250,6 +253,10 @@ Starter to copy and edit (the router forks to two boxes, each branch labeled, on
 
 ## Hero picture (optional, recommended)
 
+Before you draw, write the concept as one sentence and get the owner to confirm it. A hero once
+showed "write the skill once, done" when the real idea was a review loop that keeps improving, and
+the whole picture had to be redrawn.
+
 The top-level key `hero_visual` (`{svg_file, caption}`) puts one picture of the idea itself in the
 hero's right column. It replaces the step map, which the flow chart already shows. Draw the mechanism
 the `idea` sentence names. A metaphor is fine only if the mechanism also shows. Test: name one
@@ -300,6 +307,9 @@ The file is JSON, pure ASCII. Create it with a file-write tool, never a shell he
 | `flow_visual` | Your own picture of the plan (a release roadmap) leads the flow section. The clickable step chart folds under it as "Step map", and Back links unfold it. Same file rules as `hero_visual`, with a viewBox width of 600-760. | `{"svg_file": "roadmap.svg", "caption": "Read each row left to right."}` |
 | `stale_terms` | Old wording that must be gone. The build stops while any term is still in the spec or its svg files. | `["until 7.40", "login in 7.40"]` |
 | `decision` | Today's ask. Shown in the hero and the opening. | `"Approve phase 0."` |
+| `questions` | `false` gives a page that asks nothing: no Check yourself, no Decision box, no answer questions and no recap. The last section becomes Comments with a Copy comments button. The build stops if the spec still links to a question (`#q3`). | `false` |
+| `voice` | `"team"` removes "you" from the builder's own labels ("you are here" becomes "current step"). Default `"reader"`. | `"team"` |
+| `flow_chart` | `false` drops the flow chart section. The left step list stays, and Back links go to the top. | `false` |
 | `subtitle` | Line under the title. | `"PROJ-824 - the plan, step by step."` |
 | `eyebrow` | Small label above the title. | `"Walk-through - PROJ-824"` |
 | `key` | Storage key for saved comments. Default is the title. | `"proj824-phase0"` |
@@ -383,8 +393,12 @@ Write the spec next to the page (`<path minus .html>.walk.json`), then run:
 ```bash
 python "${CLAUDE_PLUGIN_ROOT}/skills/personal-htsw/walk/walk-build.py" <spec.json> --out <path>
 python "${CLAUDE_PLUGIN_ROOT}/skills/personal-htsw/walk/walk-check.py" <path> --spec <spec.json>
+python "${CLAUDE_PLUGIN_ROOT}/skills/personal-htsw/page_taste.py" lint <path> --spec <spec.json>
 ```
 If `CLAUDE_PLUGIN_ROOT` is unset, use `plugins/ping-personal` from the repo root.
+`page_taste.py` is the taste check. Add `--rules <rules.json>` when the project has one. Fix every FAIL
+line and read every WARN line. When several pages ship together, also run `page_taste.py cross` on them.
+Rules and the rules file: `references/page-taste.md`.
 
 The builder exits with a message when the spec is missing a key, has a bad block, or holds a non-ASCII
 character. Fix the spec and rebuild. The checker prints one PASS, FAIL or MISS line per rule and a final
@@ -403,7 +417,7 @@ When walk-check fails:
 
 | Group | Rule ids | Must |
 |---|---|---|
-| Page order | order of opening, chart, steps, answer sheet, Reference divider | yes |
+| Page order | order of opening, chart, steps, answer sheet, Reference divider. `opts-match-spec`: the page's options are the ones the spec sets. With `"flow_chart": false` the chart rules are skipped and `order-no-chart` runs. With `"questions": false`, `questions-none` replaces `questions-complete`. | yes |
 | Content | `opening-40-110-words`, `chart-text-no-overlap`, `lead-takeaway-short`, `no-placeholder-text`, glossary, semicolons, stray paragraphs, a lead per step | yes |
 | Chart | box per step, diamond, legend, scroll box | yes |
 | Navigation | menu, name match, Back/Previous/Next, links | yes |

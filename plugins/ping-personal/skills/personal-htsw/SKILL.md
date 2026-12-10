@@ -585,6 +585,7 @@ tier or tone is unclear:
 - `references/walk.md`, `pr.md`, `qa.md`, `boss.md`, `baby.md`, `code-explain.md` -- voice and structure rules per mode.
 - `references/examples/` -- worked renderings: `walk-examples.md`, `pr-examples.md`, `qa-examples.md`, `boss-examples.md`, `baby-examples.md`, `code-explain-examples.md`.
 - `references/walk-page.md` -- spec format and idea-catching rules for `now --deep --html --walk`; read it before writing a walk spec.
+- `references/page-taste.md` -- what a finished page looks like to the user (figures lead, few words, plain titles, chart defaults) and the `page_taste.py` check; read it before writing or revising any HTML page for readers.
 - `references/visuals.md` -- which chart or table answers which question, for any htsw HTML page (walk or Deep HTML); read it before drawing.
 - `references/diagrams.md` -- mermaid syntax rules; open only when a diagram must be mermaid.
 - `references/validator.md` -- what `htsw-check.py` checks; open it when a check fails.
@@ -642,9 +643,10 @@ The skill never asks the reader a question during a revise.
    change is not visible becomes kept. A style change made outside the pinned element adds the
    screenshot path, relative to the ledger, as the row's `proof`.
    Then the coordinator runs contrast_check.mjs for the color check in light and dark mode:
-   `node "${CLAUDE_PLUGIN_ROOT}/skills/personal-md-to-html/revision/contrast_check.mjs" <v2.html>` (NODE_PATH
-   must reach a `node_modules` folder that holds `playwright` with Chromium; example path shape:
-   `NODE_PATH=D:/tools/node_modules`. The skill never downloads Playwright; if it is missing, say so and stop).
+   `node "${CLAUDE_PLUGIN_ROOT}/skills/personal-md-to-html/revision/contrast_check.mjs" <v2.html>` (it finds
+   `playwright` through NODE_PATH, else in the global npm `node_modules` or inside `@playwright/cli`;
+   example: `NODE_PATH=D:/tools/node_modules`. It runs Playwright's Chromium, or the installed Edge when that
+   browser is not downloaded. The skill never downloads Playwright; if it is missing, say so and stop).
    Every `unreadable` line (under 3:1: white on a light color, dark on a dark
    color) is fixed and the check re-run until `CONTRAST PASS`; `weak` lines go in the report table.
 7. Check the count: `python .../revision.py report <stem>.pins.json <v2.html> --v1 <saved.html>`. Pins in

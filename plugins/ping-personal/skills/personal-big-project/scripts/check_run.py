@@ -48,7 +48,7 @@ Checks and the files they read (all under --state-dir unless noted):
                   a complaint). FAIL names how many messages have no row and the first one's local time.
                   Messages after run-state.json "closed.at" are not counted (the session went on after the run).
                   Example: a message at Sat 10-17 01:00 is matched by a row stamped Sat 10-17 01:03
-  owner-score     log/owner-feedback.md has a class "score" row whose like cell is 1-5 (the closing ask)
+  owner-score     log/owner-feedback.md has a class "score" row whose like cell is 1-5, halves allowed (the closing ask)
   deliverable     GOAL-BRIEF.md has a non-empty "## Deliverable" section (SKILL.md start step 2)
   audit-first     GOAL-BRIEF.md has a non-empty "## Old version" section; unless it starts with "none", the state
                   folder holds a non-empty audit-old.md (SKILL.md rule 17). Example section: "web/holiday-v1.asp,
@@ -88,6 +88,9 @@ SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 DEFERRED_COUNTS = re.compile(r"(\d+) deferred, (\d+) by agents")
 PASS_VERDICT = re.compile(r"^(?:PASS \(|FAIL \(done command: [^;]*; )(\d+) of (\d+) tasks;")
 STOPPED_VERDICT = re.compile(r"^STOPPED \([^;]*; (\d+) of (\d+) tasks passed;")
+CHECK_SUFFIX = re.compile(r" - RUN CHECK FAIL \([^)]*\)$")  # run_state.py record checked fail adds it
+ASK_GRACE_MIN = 10  # an AskUserQuestion this soon after an owner message answers them; it is not unattended
+QUOTE_KEY = 30  # characters of an owner message that identify it in a feedback row's quote cell
 REQUIRED_FILES = ["inputs.json", "STATUS.md", "tasks.csv", os.path.join("log", "run-log.md"),
                   os.path.join("log", "side-effects.md"), "baseline-hashes.txt", "run-state.json", "OWNER-REPORT.md"]
 
@@ -239,6 +242,7 @@ def check_verdict(state):
     verdict = run_state.get("verdict") if isinstance(run_state, dict) else None
     if not isinstance(verdict, str) or not verdict.strip():
         return "run-state.json has no verdict"
+    verdict = CHECK_SUFFIX.sub("", verdict)  # 'record checked fail' appends this after the report was written
     owner = os.path.join(state, "OWNER-REPORT.md")
     if not os.path.exists(owner):
         return "OWNER-REPORT.md not found"
@@ -283,8 +287,13 @@ def check_no_questions(inputs, transcript):
         start = statefiles.parse_time(inputs.get("unattendedSince"))
     except (ValueError, TypeError):
         return "inputs.json has no usable unattendedSince"
-    asked = []
+    asked, spoke = [], []  # spoke: times of owner messages; a question soon after one answers a present owner
     for d in statefiles.read_jsonl_safe(transcript):
+        if d.get("timestamp") and statefiles.is_owner_message(d):
+            try:
+                spoke.append(statefiles.parse_time(d["timestamp"]))
+            except ValueError:
+                pass
         if d.get("type") != "assistant" or not d.get("timestamp"):
             continue
         content = (d.get("message") or {}).get("content")
@@ -293,7 +302,8 @@ def check_no_questions(inputs, transcript):
             when = statefiles.parse_time(d["timestamp"])
         except ValueError:
             continue
-        if "AskUserQuestion" in names and when >= start:
+        present = any(timedelta(0) <= when - t <= timedelta(minutes=ASK_GRACE_MIN) for t in spoke)
+        if "AskUserQuestion" in names and when >= start and not present:
             asked.append(d["timestamp"])
     return f"asked the owner {len(asked)} time(s) while unattended, first at {asked[0]}" if asked else ""
 
@@ -319,14 +329,21 @@ def check_owner_feedback(state, inputs, transcript):
         except (KeyError, ValueError):
             continue
         if when >= start and (end is None or when <= end) and statefiles.is_owner_message(d):
-            sent.append(when.astimezone().replace(tzinfo=None))
+            sent.append((when.astimezone().replace(tzinfo=None), quote_key(d["message"]["content"])))
     rows = statefiles.table_rows(os.path.join(state, "log", "owner-feedback.md"))
     bad = [r[1] if len(r) > 1 else "?" for r in rows if len(r) < 6 or r[1] not in statefiles.OWNER_CLASSES]
     if bad:
         return f"rows with a class not in {', '.join(statefiles.OWNER_CLASSES)} (or fewer than 6 cells): {', '.join(bad)}"
-    times = sorted(t for t in (row_time(r[0], local_start) for r in rows) if t and t > local_start)
+    rows = [(t, quote_key(r[5])) for r in rows for t in [row_time(r[0], local_start)] if t and t > local_start]
     unmatched = []
-    for m in sorted(sent):  # greedy, oldest message first; every window has the same width, so this is optimal
+    # An interrupted, edited and re-sent message can land outside the time window: its quote still matches it.
+    for m, key in list(sent):
+        pick = next((r for r in rows if key and r[1] and (key in r[1] or r[1] in key)), None)
+        if pick:
+            rows.remove(pick)
+            sent.remove((m, key))
+    times = sorted(t for t, _ in rows)
+    for m, _ in sorted(sent):  # greedy, oldest message first; every window has the same width, so this is optimal
         low = m.replace(second=0, microsecond=0) - timedelta(minutes=1)
         pick = next((t for t in times if low <= t <= m + timedelta(minutes=5)), None)
         if pick is None:
@@ -337,6 +354,13 @@ def check_owner_feedback(state, inputs, transcript):
         return (f"{len(unmatched)} owner message(s) after unattendedSince have no feedback row within "
                 f"-1/+5 minutes, first at {unmatched[0].strftime('%a %m-%d %H:%M')}; tag every owner message")
     return ""
+
+
+def quote_key(text):
+    """The first QUOTE_KEY letters and digits of a message, lowercased, so a quote cell matches its message
+    whatever its spacing or punctuation. Under 12 characters is too short to tell messages apart: None."""
+    key = re.sub(r"[^a-z0-9]", "", str(text).lower())[:QUOTE_KEY]
+    return key if len(key) >= 12 else None
 
 
 def row_time(cell, local_start):
@@ -351,9 +375,9 @@ def row_time(cell, local_start):
 
 def check_owner_score(state):
     rows = statefiles.table_rows(os.path.join(state, "log", "owner-feedback.md"))
-    if any(len(r) > 4 and r[1] == "score" and r[4].strip() in ("1", "2", "3", "4", "5") for r in rows):
+    if any(len(r) > 4 and r[1] == "score" and statefiles.score_value(r[4]) is not None for r in rows):
         return ""
-    return "no owner score row (class score, Like 1-5); ask the owner for a 1-5 score at close"
+    return "no owner score row (class score, Like 1-5, halves allowed); ask the owner for a 1-5 score at close"
 
 
 GIT_TIMEOUT_S = 60
@@ -488,12 +512,39 @@ UI_FILE = re.compile(r"\.(html?|jsx|tsx|vue|svelte)\b", re.I)
 REAL_BROWSER = re.compile(r"chromium|playwright|puppeteer", re.I)
 
 
-def launches_browser(command, roots):
-    """True when the check command (a string or a list of them), or a file it names (looked up under each
-    root), drives a real browser."""
+NPM_RUN = re.compile(r"\bnpm\b(?P<args>[^;&|]*)")
+
+
+def npm_script_launches(command, roots, depth):
+    """True when the command runs an npm script ("npm --prefix e2e run test", "npm test") whose package.json
+    script text drives a real browser. The package.json is looked up under each root, in the --prefix folder."""
+    for m in NPM_RUN.finditer(command):
+        args = m.group("args").split()
+        prefix = args[args.index("--prefix") + 1] if "--prefix" in args[:-1] else "."
+        rest = [a for i, a in enumerate(args) if a != "--prefix" and (i == 0 or args[i - 1] != "--prefix")]
+        if rest[:1] in (["run"], ["run-script"]) and len(rest) > 1:
+            name = rest[1]
+        elif rest[:1] in (["test"], ["t"]):
+            name = "test"
+        else:
+            continue
+        for root in roots:
+            folder = os.path.join(root, prefix.strip('"'))
+            pkg = statefiles.read_json_safe(os.path.join(folder, "package.json")) or {}
+            script = (pkg.get("scripts") or {}).get(name) if isinstance(pkg, dict) else None
+            if isinstance(script, str) and launches_browser(script, (folder, *roots), depth + 1):
+                return True
+    return False
+
+
+def launches_browser(command, roots, _depth=0):
+    """True when the check command (a string or a list of them), a file it names (looked up under each
+    root), or an npm script it runs (package.json "scripts", followed up to 3 levels) drives a real browser."""
     if isinstance(command, list):  # str(list) wraps names in quotes and brackets, so no file name matched
-        return any(launches_browser(str(c), roots) for c in command)
+        return any(launches_browser(str(c), roots, _depth) for c in command)
     if REAL_BROWSER.search(command):
+        return True
+    if _depth < 3 and npm_script_launches(command, roots, _depth):
         return True
     # ponytail: a text match, not proof a browser ran; it catches a stub harness, not a worker set on cheating
     bases = [os.path.realpath(r) for r in roots]
@@ -572,6 +623,9 @@ def check_fidelity(state):
     found = re.search(r"^## Old version[ \t]*$(.*?)(?=^## |\Z)", read("GOAL-BRIEF.md"), re.M | re.S)
     old = found.group(1).strip().lower() if found else ""
     if not old or old.startswith("none") or not ui_steps(state):
+        return ""
+    waiver = re.search(r"^## Fidelity waiver[ \t]*$(.*?)(?=^## |\Z)", read("GOAL-BRIEF.md"), re.M | re.S)
+    if waiver and len(waiver.group(1).strip()) >= 20:  # the plan chose to skip old-vs-new, with its reason
         return ""
     page = read("fidelity", "index.html")
     if not page.strip():

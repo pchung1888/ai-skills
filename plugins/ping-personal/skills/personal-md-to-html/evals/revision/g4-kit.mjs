@@ -2,7 +2,7 @@
 // Usage: node g4-kit.mjs [--proof <dir>]
 // Prints "G4 KIT STEP <n> <name> PASS|FAIL - <what was seen>" per step, then "G4 KIT PASS" or "G4 KIT FAIL" (exit 1).
 // Prints "G4 KIT SKIPPED" (exit 2) when Playwright is missing. SKIPPED is never PASS.
-// Playwright comes from NODE_PATH (default: the global npm node_modules folder).
+// Playwright comes from NODE_PATH (lib/harness.mjs sets the default).
 // Each "empty folder" is a new temp folder with exactly one file; all of them are removed in finally.
 import fs from "node:fs";
 import os from "node:os";
@@ -10,7 +10,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { evalDir, fixtures, launch, loadPlaywright, newPage, urlOf, skillsDir } from "./lib/harness.mjs";
 
-if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
 const args = process.argv.slice(2);
 const repoRoot = path.resolve(evalDir, "../../../../../..");
 const proofDir = args.indexOf("--proof") >= 0

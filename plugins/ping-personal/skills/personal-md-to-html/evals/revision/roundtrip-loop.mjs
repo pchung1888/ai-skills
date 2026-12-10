@@ -2,14 +2,13 @@
 // Usage: node roundtrip-loop.mjs [--task ID]
 // Prints "ROUNDTRIP STEP <n> <name> PASS|FAIL" per step and last "ROUNDTRIP LOOP PASS" or "ROUNDTRIP LOOP FAIL".
 // Each run copies the fixture into a fresh temp folder and deletes it at the end. Headless Chromium only.
-// Playwright comes from NODE_PATH (default: the global npm node_modules folder).
+// Playwright comes from NODE_PATH (lib/harness.mjs sets the default).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { evalDir, fixtures, launch, newPage, urlOf, skillsDir } from "./lib/harness.mjs";
 
-if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
 const args = process.argv.slice(2);
 const taskId = args.indexOf("--task") >= 0 ? args[args.indexOf("--task") + 1] : "H3";
 const repoRoot = path.resolve(evalDir, "../../../../../..");

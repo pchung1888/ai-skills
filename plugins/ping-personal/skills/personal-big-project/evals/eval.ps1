@@ -68,6 +68,8 @@ $Invariants = @(
     '"kind": "review"',                      # read-only critics and judges run inside a stage
     'log/owner-feedback.md',                 # every owner message tagged once; drives the scorecard
     'the closing ask',                       # the owner score is asked before close, not left to retro mode
+    'personal-return-briefing',              # FINAL leaves BRIEFING.html for the owner's return
+    '<name>.old.png',                        # pair naming the briefing pairs side by side
     'scorecard.py trend',                    # improve mode starts from the scored trend
     'is improved in THAT skill'              # complaints route to the skill at fault
     'scripts/timeline.py'                    # TIMELINE.md is a script output, rebuilt every tick
@@ -135,7 +137,7 @@ $tests = @(
     @{
         Name = 'python self-tests: run_state transitions, check_run fail-closed, retro_metrics parsing'
         Run = {
-            foreach ($t in @(@('test_run_state.py', 'RUN STATE TEST PASS'), @('test_check_run.py', 'CHECK RUN TEST PASS'), @('test_retro_metrics.py', 'RETRO METRICS TEST PASS'), @('test_log_row.py', 'LOG ROW TEST PASS'), @('test_scorecard.py', 'SCORECARD TEST PASS'), @('test_box_health.py', 'BOX HEALTH TEST PASS'), @('test_timeline.py', 'TIMELINE TEST PASS'), @('test_run_check.py', 'RUN CHECK TEST PASS'), @('test_plan_to_stage.py', 'PLAN TO STAGE TEST PASS'), @('test_check_answers.py', 'CHECK ANSWERS TEST PASS'), @('test_dry_run_checks.py', 'DRY RUN TEST PASS'))) {
+            foreach ($t in @(@('test_run_state.py', 'RUN STATE TEST PASS'), @('test_check_run.py', 'CHECK RUN TEST PASS'), @('test_retro_metrics.py', 'RETRO METRICS TEST PASS'), @('test_log_row.py', 'LOG ROW TEST PASS'), @('test_scorecard.py', 'SCORECARD TEST PASS'), @('test_box_health.py', 'BOX HEALTH TEST PASS'), @('test_timeline.py', 'TIMELINE TEST PASS'), @('test_run_check.py', 'RUN CHECK TEST PASS'), @('test_plan_to_stage.py', 'PLAN TO STAGE TEST PASS'), @('test_check_answers.py', 'CHECK ANSWERS TEST PASS'), @('test_dry_run_checks.py', 'DRY RUN TEST PASS'), @('test_retro_058.py', 'RETRO 058 TEST PASS'))) {
                 $out = (python (Join-Path $PSScriptRoot $t[0]) 2>&1) -join "`n"
                 if ($LASTEXITCODE -ne 0 -or $out -notmatch [regex]::Escape($t[1])) { throw "$($t[0]):`n$out" }
             }

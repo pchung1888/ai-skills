@@ -12,8 +12,12 @@ export const skillsDir = path.resolve(evalDir, "../../..");
 export const fixtures = path.join(evalDir, "fixtures");
 const STEP_TIMEOUT = 30000;
 
-// Playwright lookup: each NODE_PATH entry, then env REV_PW_DIR.
-if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
+// Playwright lookup: each NODE_PATH entry, then env REV_PW_DIR. With no NODE_PATH, it tries the global npm
+// node_modules folder, then the copy bundled inside @playwright/cli. Example: NODE_PATH=D:/tools/node_modules
+if (!process.env.NODE_PATH) {
+  const g = path.dirname(process.execPath) + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules");
+  process.env.NODE_PATH = [g, g + "/@playwright/cli/node_modules"].join(path.delimiter);
+}
 export function loadPlaywright() {
   const dirs = (process.env.NODE_PATH || "").split(path.delimiter).filter(Boolean);
   if (process.env.REV_PW_DIR) dirs.push(process.env.REV_PW_DIR);
@@ -23,8 +27,11 @@ export function loadPlaywright() {
   throw new Error("Playwright not found: set env NODE_PATH or REV_PW_DIR to a node_modules folder that contains playwright");
 }
 
+// Playwright's own Chromium first; the installed Edge when that browser is not downloaded.
 export async function launch() {
-  return loadPlaywright().chromium.launch({ headless: true });
+  const { chromium } = loadPlaywright();
+  try { return await chromium.launch({ headless: true }); }
+  catch (e) { return chromium.launch({ headless: true, channel: "msedge" }); }
 }
 
 // A page whose console.error and pageerror events land in page.errors.
@@ -71,6 +78,12 @@ export function buildPage(shape) {
   } else if (shape === "walk") {
     py([path.join(skillsDir, "personal-htsw/walk/walk-build.py"), path.join(fixtures, "walk.json"), "--out", out]);
   } else throw new Error("unknown shape " + shape);
+  if (shape === "interactive" || shape === "walk") {
+    // Built pages open with revision off; these steps test pins as a reviewer who has switched it on.
+    const html = fs.readFileSync(out, "utf8");
+    if (!html.includes('data-rev-default="off"')) throw new Error(shape + ": built page no longer opens with revision off");
+    fs.writeFileSync(out, html.replace('data-rev-default="off"', 'data-rev-default="on"'));
+  }
   return { file: out, shape };
 }
 

@@ -299,6 +299,27 @@ if ($fgLines -eq 0 -or ($fgExit -ne 0 -and ($fgOut -notmatch 'FAIL '))) {
     Write-Host $fgOut
 }
 
+# -- Behavioral test suite: gemini_seat (fake agy, no network) ---------------------
+$gsOut = (python (Join-Path $PSScriptRoot 'test_gemini_seat.py') 2>&1 | Out-String)
+$gsExit = $LASTEXITCODE
+$gsLines = 0
+foreach ($ln in ($gsOut -split "`n")) {
+    $ln = $ln.Trim()
+    if ($ln -match '^PASS ') { $gsLines++; $pass++; Write-Host "PASS gemini_seat/$($ln.Substring(5))" -ForegroundColor Green }
+    elseif ($ln -match '^FAIL ') { $gsLines++; $fail++; Write-Host "FAIL gemini_seat/$($ln.Substring(5))" -ForegroundColor Red }
+}
+if ($gsLines -eq 0 -or ($gsExit -ne 0 -and ($gsOut -notmatch 'FAIL '))) {
+    $fail++
+    Write-Host "FAIL gemini_seat/test_gemini_seat.py (script error)" -ForegroundColor Red
+    Write-Host $gsOut
+}
+
+# -- Gemini seat 6 contract: probe, skip rule and 4-of-6 must stay documented -----
+$gsSkill = Get-Content (Join-Path $PSScriptRoot '..\SKILL.md') -Raw
+$gsMissing = @('gemini_seat.py --probe', 'GEMINI_PROBE_OK', 'gemini_available', '4-of-6', 'Seat 6') | Where-Object { -not $gsSkill.Contains($_) }
+if (-not $gsMissing) { $pass++; Write-Host "PASS gemini_seat_contract" -ForegroundColor Green }
+else { $fail++; Write-Host "FAIL gemini_seat_contract: SKILL.md lost $($gsMissing -join ', ')" -ForegroundColor Red }
+
 # -- Reviewed: <sha> rule must stay in SKILL.md -----------------------------------
 if ((Get-Content (Join-Path $PSScriptRoot '..\SKILL.md') -Raw).Contains('Reviewed: <sha>')) { $pass++; Write-Host "PASS reviewed_sha_rule" -ForegroundColor Green }
 else { $fail++; Write-Host "FAIL reviewed_sha_rule: SKILL.md lost the literal Reviewed: <sha>" -ForegroundColor Red }

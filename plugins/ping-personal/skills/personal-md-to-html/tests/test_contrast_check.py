@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 
 CHECK = Path(__file__).resolve().parents[1] / "revision" / "contrast_check.mjs"
-DEFAULT_NODE_PATH = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()  # global npm folder
+# Global npm node_modules, then the playwright copy inside @playwright/cli.
+_NPM_ROOT = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()
+DEFAULT_NODE_PATH = os.pathsep.join([_NPM_ROOT, _NPM_ROOT + "/@playwright/cli/node_modules"])
 PAGE = """<!doctype html><html data-theme="light"><head><style>
 body{{background:#fff;color:#111}} html[data-theme=dark] body{{background:#111;color:#eee}}
 .box{{background:{box};color:{text};padding:8px}}

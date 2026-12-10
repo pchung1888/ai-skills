@@ -185,6 +185,7 @@ class Draft(unittest.TestCase):
             self.assertIn('<script data-rev="js">', page)  # the revision kit (pins, Save revisions, key R)
             self.assertIn('<style data-rev="css">', page)
             self.assertIn("data-rev-id=", page)
+            self.assertRegex(page, r'<html[^>]*data-rev-default="off"')  # opens with revision off: a first click drops no pin
             present = cli(src, "--style", "v2", "--mode", "present", "--out", Path(tmp) / "b.html")
             self.assertEqual(present.returncode, 0)
             self.assertNotIn('data-rev="js"', (Path(tmp) / "b.html").read_text(encoding="utf-8"))

@@ -161,7 +161,7 @@ def metrics_json(state, journal_dirs, transcript):
     fb = [r for r in statefiles.table_rows(fb_path) if len(r) >= 6] if os.path.exists(fb_path) else None
     count = (lambda cls: sum(1 for r in fb if r[1] == cls)) if fb is not None else (lambda cls: None)
     # The first score row is this run's: a repair or follow-up run in the same folder logs its score after it.
-    scores = [int(r[4]) for r in fb or [] if r[1] == "score" and r[4].strip() in "12345" and r[4].strip()]
+    scores = [statefiles.score_value(r[4]) for r in fb or [] if r[1] == "score" and statefiles.score_value(r[4]) is not None]
     add("ownerScore", scores[0] if scores else None, "1-5",
         "log/owner-feedback.md first score row" + (f" ({len(scores)} score rows; later ones are other runs)" if len(scores) > 1 else ""))
 

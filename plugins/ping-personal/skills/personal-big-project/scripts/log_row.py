@@ -44,6 +44,7 @@ no side effect goes past its cap.
 Exit 0 = written, 2 = refused, 3 = already logged (a retry of a counted action); send exits with its command's code.
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -197,8 +198,8 @@ def rebuild_table(state):
 def owner(state, klass, skill, missed, like, quote):
     if klass not in statefiles.OWNER_CLASSES:
         refuse(f"--class must be one of {', '.join(statefiles.OWNER_CLASSES)}")
-    if klass == "score" and like not in ("1", "2", "3", "4", "5"):
-        refuse("a score row needs --like 1-5")
+    if klass == "score" and statefiles.score_value(like) is None:
+        refuse("a score row needs --like 1-5 (halves allowed). Example: 4.5")
     when = now_text()
     append_row(os.path.join(state, "log", "owner-feedback.md"), [when, klass, skill, missed, like, quote])
     if klass in FILED_CLASSES:
@@ -228,6 +229,12 @@ def report(state, draft):
     t = datetime.now()
     folder = os.path.join(state, "reports")
     os.makedirs(folder, exist_ok=True)
+    body = "\n".join(lines).strip()
+    saved = sorted(glob.glob(os.path.join(folder, "*.md")), key=os.path.getmtime)
+    if saved and "\n".join(statefiles.read_text(saved[-1]).splitlines()[1:]).strip() == body:
+        # a draft the writer could not overwrite (file locked) still holds the last report's text
+        refuse(f"the draft is identical to the last saved report {os.path.basename(saved[-1])}; "
+               "the new draft was not written (locked file?). Write it again, then run report again")
     path, n = os.path.join(folder, f"{t:%Y-%m-%d-%H%M}.md"), 2
     while os.path.exists(path):
         path, n = os.path.join(folder, f"{t:%Y-%m-%d-%H%M}-{n}.md"), n + 1
@@ -296,7 +303,7 @@ def main():
     ap.add_argument("--class", dest="klass", help="owner: one class from statefiles.OWNER_CLASSES. Example: fix")
     ap.add_argument("--skill", default="", help="owner: skill at fault. Example: big-project")
     ap.add_argument("--missed", default="", help="owner: what the run missed, plain words. Example: task table stale since 23:14")
-    ap.add_argument("--like", default="", help="owner: score row only, 1-5. Example: 4")
+    ap.add_argument("--like", default="", help="owner: score row only, 1-5, halves allowed. Example: 4.5")
     ap.add_argument("--quote", default="", help="owner: their words on one line. Example: why is the table old?")
     ap.add_argument("--file", help="report: the draft report file. Example: reports/draft.md")
     ap.add_argument("paths", nargs="*", help="baseline only: repo-relative files. Example: reports/expected.csv")

@@ -33,6 +33,9 @@ personal-md-to-html for rendering.
 - Degrade gracefully: if firecrawl is unavailable and cannot be installed,
   fall back to the built-in WebSearch/WebFetch tools and say so in the report
   (the verification contract does not change).
+- SerpApi is not used by default in any mode: a blind A/B test found it added no facts or
+  usefulness here. Use personal-serpapi only when the user asks for SerpApi by name (for example
+  Google's AI Overview, Trends or Scholar citation counts); read the links it returns here.
 - firecrawl conventions (from the official skill; keep all of them):
   - Always quote URLs (shell eats `?` and `&`).
   - Write outputs to `.firecrawl/` with `-o`; keep `.firecrawl/` gitignored.
@@ -78,12 +81,26 @@ counts named. Never silently upgrade lookup -> storm.
 2. Search 3-10 queries from different angles (definitions, implementation,
    market, criticism, primary docs); scrape the best 5-25 sources into
    `.firecrawl/`.
-3. Synthesize -- do not list scrape summaries. Deliverable structure:
-   Executive Summary; Key Findings (numbered, each with source URL + label);
-   Contrarian Views and Risks; Open Questions (UNKNOWNs, each with the probe
-   that would kill it); Sources (every URL, one-line note); Rerun Inputs
-   (mode, topic, date).
-4. Write to `docs/research/<YYYY-MM-DD>-<topic-slug>-research.md`.
+3. Synthesize -- do not list scrape summaries. Deliverable structure, in two parts:
+   - **Main answer** (inside the cap in "Answer length"): `## Bottom line`;
+     Executive Summary (2-3 sentences); Key Findings (the top 3-5, one line each,
+     with source URL + label); one line of Contrarian Views and Risks; `## TL;DR`.
+   - **`## Appendix`** (after the TL;DR): every Key Finding in full; Contrarian
+     Views and Risks; Open Questions (UNKNOWNs, each with the probe that would
+     kill it); Sources (every URL, one-line note); Rerun Inputs (mode, topic, date).
+4. Write to `docs/research/<YYYY-MM-DD>-<topic-slug>-research.md`. The chat reply is
+   the main answer plus the file link, never the appendix.
+
+## Answer length
+
+The user reads one screen. In lookup and brief mode, the answer they read is about 300
+words and never more than 350, not counting fenced code blocks. It opens with
+`## Bottom line` and ends with `## TL;DR` (at most 5 bullets). Say each point once:
+the TL;DR does not repeat the Bottom line. Long tables, source lists and full
+findings go after the TL;DR under `## Appendix`, or in the linked file, never
+before it. Check a saved answer with
+`python -I ${CLAUDE_SKILL_DIR}/../../evals/answer_cap.py <file>`; it prints
+`ANSWER CAP PASS` or the word count to cut.
 
 ## Mode: storm (five lenses + mandatory verification)
 

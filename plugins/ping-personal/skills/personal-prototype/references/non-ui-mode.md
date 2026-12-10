@@ -36,6 +36,6 @@ vs background job vs streaming; a regex parser vs a grammar vs an LLM extractor.
 
 ## Iterating (phase 5)
 
-Each pass: open in `/browse`, screenshot, ask "is the matrix honest and is the
+Each pass: open it in the built-in browser (`mcp__Claude_Browser__*`), screenshot, ask "is the matrix honest and is the
 recommendation actually defensible from the cells above it?" Tighten the weakest
 column or sharpen a vague pro/con, re-preview. Stop when a pass adds nothing.

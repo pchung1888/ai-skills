@@ -21,7 +21,9 @@ Cell rules:
   agent       "bunny" becomes "ping-personal:bunny"; a value with ":" is kept.
   needs       ids separated by commas or spaces; "-" or empty is none; "S2-1..S2-4" is S2-1, S2-2, S2-3, S2-4.
   resources   comma list; "-" is none.   commits  y, yes or true.   ui  y/yes/true or n/no/false (empty leaves it out).
-  check       backticks are removed; several commands separated by "<br>" or " ;; " become a list check.
+  check       backticks are removed; several commands separated by "<br>", " ;; ", or a top-level " && " or " ; "
+              (not inside quotes or parentheses) become a list check. A command written "fails: <cmd>" must
+              exit non-zero (a RED test run beside passing commands). Example: `python lint.py && fails: pytest t.py`
   passLine    kept only when it contains PASS. "fails before" or "exits 1 before" in that cell, or expect = fail,
               marks a RED task (generate.py then sets "<id> RED PASS").
   redFile     glob of the test file a RED task must have written. Example: tests/**/test_a.*
@@ -107,8 +109,10 @@ def parse_needs(cell):
 
 
 def parse_check(cell):
+    """Commands of a check cell: split on "<br>" and " ;; ", then each command on its top-level ' && ' and ' ; '
+    (generate.split_chain keeps "(cd X && cmd)" and "set X=1 && cmd" whole). Several commands become a list."""
     parts = [p.strip().strip("`").strip() for p in re.split(r"<br\s*/?>| ;; ", cell)]
-    parts = [p for p in parts if p]
+    parts = [c for p in parts if p for c in generate.split_chain(p)[0]]
     return parts if len(parts) > 1 else (parts[0] if parts else "")
 
 
@@ -244,10 +248,12 @@ def main():
             f.write(have_plan + section)
         try:
             with open(os.path.join(a.state_dir, "inputs.json"), encoding="utf-8-sig") as f:
-                advisor = json.load(f).get("advisorModel")
+                inputs = json.load(f)
+            advisor = inputs.get("advisorModel")
+            repo = os.path.join(a.state_dir, str(inputs["repoPath"])) if inputs.get("repoPath") else None
         except (OSError, ValueError, AttributeError):
-            advisor = None
-        generate.stage_body(copy.deepcopy(spec), tmp, write_checks=False, advisor=advisor)
+            advisor = repo = None
+        generate.stage_body(copy.deepcopy(spec), tmp, write_checks=False, advisor=advisor, repo=repo)
 
     # Rule 3: the first code stage captures the pre-change baseline. A past plan had no such task and the
     # baseline was only taken at close. --spec-only (a retry spec) is exempt.

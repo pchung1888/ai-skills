@@ -10,4 +10,4 @@
 | walk | `python S/personal-htsw/walk/walk-build.py E/fixtures/walk.json --out <tmp>/walk.html` |
 
 Run with `node E/run-gates.mjs [--steps a,b] [--list] [--require a,b] [--selftest]`.
-Playwright is found through NODE_PATH, then `REV_PW_DIR`, then the global npm folder (`npm root -g`).
+Playwright is found through NODE_PATH, then `REV_PW_DIR`. With no NODE_PATH, the global npm `node_modules` folder and the copy inside `@playwright/cli` are tried. `launch()` uses Playwright's Chromium, or the installed Edge (`channel: "msedge"`) when that browser is not downloaded.

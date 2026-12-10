@@ -1,0 +1,8 @@
+{"search_metadata": {"id": "abc123", "status": "Success"},
+ "search_parameters": {"engine": "google", "q": "context engineering"},
+ "ai_overview": {"text_blocks": [
+   {"type": "paragraph", "snippet": "Context engineering is the practice of shaping what a model sees.", "reference_indexes": [0]},
+   {"type": "list", "list": [{"snippet": "System prompts and memory files"}, {"snippet": "Tool outputs", "reference_indexes": [1]}]}],
+  "references": [{"index": 0, "title": "Primer", "link": "https://example.com/primer"}, {"index": 1, "title": "Tools", "link": "https://example.com/tools"}]},
+ "organic_results": [{"position": 1, "title": "What is context engineering", "link": "https://example.com/a", "snippet": "A guide."}],
+ "related_questions": [{"question": "Is context engineering the same as prompt engineering?"}]}

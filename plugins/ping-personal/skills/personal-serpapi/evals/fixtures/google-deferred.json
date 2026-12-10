@@ -1,0 +1,3 @@
+{"search_metadata": {"id": "def456", "status": "Success"},
+ "ai_overview": {"page_token": "TOKEN-XYZ", "serpapi_link": "https://serpapi.com/search.json?engine=google_ai_overview&page_token=TOKEN-XYZ"},
+ "organic_results": []}

@@ -162,16 +162,29 @@ def check(page_path, spec_path=None):
     step_secs = [s for s in secs if re.fullmatch(r"s\d+", s["id"]) or (spec and s["id"] in {x["id"] for x in spec["steps"]})]
     step_ids = [s["id"] for s in step_secs]
     R = []
+    # Page options the builder wrote on <main data-opts="...">: noq (the page asks nothing), noflow (no flow chart section).
+    om = re.search(r'<main id="main" data-opts="([^"]*)"', text)
+    opts = set(om.group(1).split()) if om else set()
+    noq, noflow = "noq" in opts, "noflow" in opts
 
     def rule(rid, group, ok, detail, must=True):
         R.append({"id": rid, "group": group, "ok": bool(ok), "detail": detail, "must": must})
 
+    if spec:  # a page cannot switch a rule off by itself: its options must be the ones the spec asks for
+        want = {name for name, on in (("noq", spec.get("questions", True) is False), ("noflow", spec.get("flow_chart", True) is False),
+                                      ("team", spec.get("voice") == "team")) if on}
+        rule("opts-match-spec", "Page order", opts == want, "page options %s, spec asks for %s" % (sorted(opts) or "none", sorted(want) or "none"))
+
     # Page order.
     rule("order-opening-first", "Page order", ids[:1] == ["intro"], "first section is %s" % (ids[:1],))
-    rule("order-chart-second", "Page order", ids[1:2] == ["flow"], "second section is %s" % (ids[1:2],))
-    after = ids[2:2 + len(step_ids)]
-    rule("order-steps-follow-chart", "Page order", after == step_ids and step_ids, "%d step sections after the chart" % len(step_ids))
-    nxt = ids[2 + len(step_ids):3 + len(step_ids)]
+    first = 1 if noflow else 2  # index of the first step section
+    if noflow:
+        rule("order-no-chart", "Page order", "flow" not in ids, "the spec turned the flow chart off, so the page has no flow section")
+    else:
+        rule("order-chart-second", "Page order", ids[1:2] == ["flow"], "second section is %s" % (ids[1:2],))
+    after = ids[first:first + len(step_ids)]
+    rule("order-steps-follow-chart", "Page order", after == step_ids and step_ids, "%d step sections after the %s" % (len(step_ids), "opening" if noflow else "chart"))
+    nxt = ids[first + len(step_ids):first + 1 + len(step_ids)]
     rule("order-answers-after-last-step", "Page order", nxt == ["answers"], "after last step: %s" % (nxt,))
     div = text.find('class="divider"')
     rule("order-reference-after-divider", "Page order", div > text.find('id="answers"') > 0, "divider after answer sheet")
@@ -192,11 +205,12 @@ def check(page_path, spec_path=None):
     rule("lead-per-step", "Content", all(s["lead"] for s in step_secs), "%d of %d steps open with a lead sentence" % (sum(s["lead"] for s in step_secs), len(step_secs)))
 
     # Chart.
+    chart_rule = (lambda *a, **k: None) if noflow else rule  # a page without the flow section has no chart to check
     boxes = re.findall(r'<a class="st[^"]*" id="box-([\w-]+)" href="#([\w-]+)"', text)
-    rule("chart-box-per-step", "Chart", [b[1] for b in boxes] == step_ids, "%d boxes link to %d steps" % (len(boxes), len(step_ids)))
+    chart_rule("chart-box-per-step", "Chart", [b[1] for b in boxes] == step_ids, "%d boxes link to %d steps" % (len(boxes), len(step_ids)))
     pboxes = re.findall(r'<a class="st pst[^"]*" id="pbox-([\w-]+)" href="#([\w-]+)"', text)
-    rule("chart-box-per-step-phone", "Chart", [b[1] for b in pboxes] == step_ids and all(a == b for a, b in pboxes), "%d phone boxes link to %d steps in order" % (len(pboxes), len(step_ids)))
-    rule("chart-decision-diamond", "Chart", "<polygon" in text.split('id="flow"')[1].split("</section>")[0] if 'id="flow"' in text else False, "diamond in the chart")
+    chart_rule("chart-box-per-step-phone", "Chart", [b[1] for b in pboxes] == step_ids and all(a == b for a, b in pboxes), "%d phone boxes link to %d steps in order" % (len(pboxes), len(step_ids)))
+    chart_rule("chart-decision-diamond", "Chart", "<polygon" in text.split('id="flow"')[1].split("</section>")[0] if 'id="flow"' in text else False, "diamond in the chart")
     flow_html = text.split('id="flow"', 1)[1].split("</section>", 1)[0] if 'id="flow"' in text else ""
     groups = re.findall(r'<g class="oc">.*?</g>', flow_html, re.S) + re.findall(r'<a class="st [^"]*" id="box-.*?</a>', flow_html, re.S)
     crowded = []
@@ -207,8 +221,8 @@ def check(page_path, spec_path=None):
         for ys in by_x.values():
             ys.sort()
             crowded += [b - a for a, b in zip(ys, ys[1:]) if b - a < 12]
-    rule("chart-text-no-overlap", "Chart", groups and not crowded, "%d outcome/step boxes checked, %d text baselines closer than 12px" % (len(groups), len(crowded)))
-    rule("chart-legend", "Chart", 'class="legend"' in text, "legend under the chart")
+    chart_rule("chart-text-no-overlap", "Chart", groups and not crowded, "%d outcome/step boxes checked, %d text baselines closer than 12px" % (len(groups), len(crowded)))
+    chart_rule("chart-legend", "Chart", 'class="legend"' in text, "legend under the chart")
     rule("chart-own-scroll-box", "Chart", re.search(r"\.fig\{overflow-x:auto", text) is not None, "chart scrolls in its own box on a phone")
 
     # Navigation.
@@ -224,7 +238,8 @@ def check(page_path, spec_path=None):
         box_t = re.search(r'id="box-%s"[^>]*><title>Open step \d+: ([^<]+)</title>' % re.escape(s["id"]), text)
         menu_t = [m[2] for m in menu if m[0] == s["id"]]
         nexts = re.findall(r'href="#%s">(?:Next|&lt;- Previous|Start): \d+ ([^<]+?)(?: -&gt;)?</a>' % re.escape(s["id"]), text)
-        got = {html_unescape(x) if x else x for x in {nm, box_t.group(1) if box_t else None, menu_t[0] if menu_t else None} | set(nexts)}
+        places = {nm, menu_t[0] if menu_t else None} | (set() if noflow else {box_t.group(1) if box_t else None})
+        got = {html_unescape(x) if x else x for x in places | set(nexts)}
         if len(got) != 1:
             names_ok = False
             detail.append("%s: %s" % (s["id"], sorted(x or "?" for x in got)))
@@ -232,7 +247,7 @@ def check(page_path, spec_path=None):
     walks_ok = []
     for i, sid in enumerate(step_ids):
         sec_html = text.split('id="%s"' % sid, 1)[1].split("</section>", 1)[0]
-        has_back = 'data-back="%s"' % sid in sec_html
+        has_back = 'href="#intro">&lt;- Back to the top' in sec_html if noflow else 'data-back="%s"' % sid in sec_html
         has_prev = i == 0 or 'href="#%s">&lt;- Previous' % step_ids[i - 1] in sec_html
         target = step_ids[i + 1] if i < len(step_ids) - 1 else "answers"
         has_next = re.search(r'class="next" href="#%s"' % target, sec_html) is not None
@@ -240,7 +255,9 @@ def check(page_path, spec_path=None):
     rule("walk-links-every-step", "Navigation", all(walks_ok) and walks_ok, "%d of %d steps have Back, Previous, Next" % (sum(walks_ok), len(walks_ok)))
     ans_html = text.split('id="answers"', 1)[1].split("</section>", 1)[0] if 'id="answers"' in text else ""
     rule("answers-no-next", "Navigation", 'class="next"' not in ans_html and ans_html, "answer sheet ends the walk")
-    rule("intro-next-flow", "Navigation", re.search(r'id="intro".*?class="next" href="#flow"', text, re.S) is not None, "opening says Next: the flow")
+    after_intro = step_ids[0] if noflow and step_ids else "flow"
+    rule("intro-next-flow", "Navigation", re.search(r'id="intro".*?class="next" href="#%s"' % re.escape(after_intro), text, re.S) is not None,
+         "opening links on to #%s" % after_intro)
     bad = sorted({h for h, _, _ in t.hrefs if len(h) > 1 and h[1:] not in t.ids})
     rule("links-resolve", "Navigation", not bad, "missing targets: %s" % bad)
     dup = sorted({i for i in t.id_list if t.id_list.count(i) > 1})
@@ -249,7 +266,11 @@ def check(page_path, spec_path=None):
     # Questions, comments, Respond.
     qs = re.findall(r'<fieldset class="q" id="q\d+".*?</fieldset>', text, re.S)
     q_ok = [("Why it matters:" in q and 'class="note"' in q and ('value="other"' in q or 'class="free"' in q)) for q in qs]
-    rule("questions-complete", "Answers", qs and all(q_ok), "%d of %d questions have why, Other or free text, and a note" % (sum(q_ok), len(qs)))
+    if noq:
+        asks = len(qs) + text.count('<details class="check"') + text.count('class="dk">Decision needed')
+        rule("questions-none", "Answers", not asks and 'class="qcount"' not in text, "the spec turned questions off: %d question, self-check or decision boxes left" % asks)
+    else:
+        rule("questions-complete", "Answers", qs and all(q_ok), "%d of %d questions have why, Other or free text, and a note" % (sum(q_ok), len(qs)))
     rule("comments-script", "Answers", "Save comment" in text and "has-c" in text, "Comment, Save, Delete and menu marker")
     rule("answers-saved", "Answers", 'save("answers"' in text and 'load("answers"' in text, "picked choices and typed answers are kept in the browser, like comments")
     rule("respond-fallback", "Answers", "execCommand(\"copy\")" in text and "clipboard.writeText" in text, "clipboard plus select-and-copy fallback")
@@ -300,7 +321,7 @@ def check(page_path, spec_path=None):
         small = [float(m.group(1)) for t in re.findall(r"<text\b[^>]*>", hv_m.group(2)) for m in [re.search(r"font-size\s*[:=]\s*\"?([\d.]+)", t)] if m and float(m.group(1)) < floor]
         rule("hero-text-size", "Idea", not small, "hero svg text is at least %.0f units at this viewBox (12px on a 375px phone)%s" % (floor, ": smallest is %g" % min(small) if small else ""), must=False)
     rule("idea-takeaway-per-step", "Idea", all(s["takeaway"] for s in step_secs), "%d of %d steps end with Remember" % (sum(s["takeaway"] for s in step_secs), n), must=False)
-    rule("idea-check-yourself", "Idea", sum(s["check"] for s in step_secs) >= n / 2, "%d of %d steps have Check yourself" % (sum(s["check"] for s in step_secs), n), must=False)
+    (rule if not noq else lambda *a, **k: None)("idea-check-yourself", "Idea", sum(s["check"] for s in step_secs) >= n / 2, "%d of %d steps have Check yourself" % (sum(s["check"] for s in step_secs), n), must=False)
     rule("idea-analogy", "Idea", sum(s["analogy"] for s in step_secs) >= 3, "%d steps have an analogy" % sum(s["analogy"] for s in step_secs), must=False)
     rule("idea-glossary-inline", "Idea", text.count('class="term"') >= 10, "%d inline glossary popovers" % text.count('class="term"'), must=False)
     def sec_html(sid):
@@ -331,7 +352,7 @@ def check(page_path, spec_path=None):
     rule("idea-claim-names", "Idea", len(no_verb) * 3 <= len(names), "%d of %d step names have no verb-like word%s" % (len(no_verb), len(names), ": " + "; ".join(no_verb[:3]) if no_verb else ""), must=False)
     lead_m = re.search(r'<p class="lead">(.*?)</p>', flow_html, re.S)
     lead_t = re.sub(r"<[^>]+>", "", lead_m.group(1)) if lead_m else ""
-    rule("idea-flow-lead", "Idea", lead_m and "click" not in lead_t.lower() and words(lead_t) >= 6, "flow lead has %d words%s" % (words(lead_t), ", says click" if "click" in lead_t.lower() else ""), must=False)
+    chart_rule("idea-flow-lead", "Idea", lead_m and "click" not in lead_t.lower() and words(lead_t) >= 6, "flow lead has %d words%s" % (words(lead_t), ", says click" if "click" in lead_t.lower() else ""), must=False)
 
     # Lead and takeaway text, read from the page (steps only).
     def plain(h):

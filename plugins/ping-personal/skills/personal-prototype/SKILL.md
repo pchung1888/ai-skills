@@ -161,7 +161,7 @@ escalate to an adversarial multi-aspect vote:
    labels, so without the paths the panel grades your prose instead of the prototypes
    -- the same fidelity-from-artifacts trap, applied to the judge. The 5 seats supply
    the different aspects (ms-mario defects, amanda intent-vs-goal, rhea quality/cost,
-   maggie design/UX, codex/iris fresh skeptic); majority of 3-of-5 picks the winner.
+   maggie design/UX, codex/iris fresh skeptic); the gate's majority (3-of-5, or 4-of-6 with the Gemini seat) picks the winner.
 3. Surface the panel tally + your own pick + where they agree/disagree, then let the
    user confirm (critic-gate's interactive PAUSE plus this choose fence). The user's
    pick still overrides the panel. Record the chosen variant.
@@ -173,7 +173,7 @@ conventions and style. Delegate heavy writes to IMPLEMENTER (bunny) when availab
 
 ### 8. VERIFY
 Two SEPARATE gates -- passing one does not satisfy the other:
-- **Behavior gate**: run the project's build/tests; use VERIFY (`/verify` or `/browse`)
+- **Behavior gate**: run the project's build/tests; use VERIFY (`/verify`, the built-in browser, or a Playwright script)
   to confirm the feature actually works -- interactions fire, no console errors.
 - **Visual gate** (UI mode, only when matching an existing surface): Read your captured
   screenshot AND the reference image in the same context and compare region by region

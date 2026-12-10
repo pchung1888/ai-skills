@@ -77,7 +77,8 @@ $tests = @(
                 $Header, 'light run', 'Domain Routing Table', 'Seat 5 is in every run', 'English, ASCII only',
                 'cheap probe', 'sizing probe', 'Never put a pipe', 'VERDICT: FIX', 'VERDICT: CLEAN', 'Reviewed: <sha>',
                 'Saving the run', 'Never replace or strip', 'UNATTENDED', 'owner list', 'personal-critic-gate',
-                'SCREENSHOTS:', 'opens every screenshot pair', 'fresh output')
+                'SCREENSHOTS:', 'opens every screenshot pair', 'fresh output',
+                'gemini_seat.py --probe', 'gemini_seat.py --review', 'gemini_available', 'never go to codex or Gemini')
             foreach ($k in $keys) { if ($s -notmatch [regex]::Escape($k)) { throw "SKILL.md lost: $k" } }
         }
     },

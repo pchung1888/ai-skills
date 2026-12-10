@@ -29,7 +29,11 @@ Goal: ${GOAL}. Repo ${REPO_PATH}, branch ${BRANCH}.
 This run started at commit ${BASE_COMMIT}: "changed by this run" means shown by git diff ${BASE_COMMIT}.
 The owner is away: never ask questions (no AskUserQuestion). Decide, record in ${STATE_DIR}/STATUS.md, move on.
 Plan: ${STATE_DIR}/plan.md. Do your task exactly as written there, including its done-check command.
-Read first: the TOP of ${STATE_DIR}/STATUS.md (binding rules override any task text), then your task section.
+Read first: the TOP of ${STATE_DIR}/STATUS.md (binding rules override any task text), then your task section only: find your "Task <id>" heading with Grep -n and Read that line range; never read plan.md whole.
+Shared live resources (a database, a login, a port): never run two test processes against one at the same time; run test assemblies or suites one after another.
+Citations: cite a file line only from numbered output you saw in this task (Read or grep -n); never write a line number from memory.
+Commits: run the repo's lint or format step before git commit. If a hook blocks the commit, stop and put "commit blocked: <the hook's line>" in problems; do not do the lint cleanup inside the commit.
+Clock: run date before writing any time; never write a time from memory.
 Exclusive resources (one agent at a time): ${EXCLUSIVE_RESOURCES}. Back up before overwrite.
 Do not edit log/run-log.md or the Now block of STATUS.md: the verifier logs your result. Read a file right before editing it; change only your lines.
 Side effects (a mail sent, a file uploaded, a push, a deploy): run each sending command through ${LOG_ROW} send --state-dir "${STATE_DIR}" --kind <a kind from inputs.json caps> --count <the most it can send> --note "<what, to whom>" --key <task id>-<n> -- <the command> (a push also needs --ref <branch pushed to>). It logs first, then runs the command. Count the worst case: a test that can resend counts every possible send. For an action with no command, run ${LOG_ROW} effect with the same options BEFORE it. REFUSED (exit 2) means the command did not run and must not run another way; CAP REACHED means stop this task and put "cap reached: <kind>" in problems. A retry of the same action reuses its key: ALREADY LOGGED (exit 3) means it was counted before, so act again only if the earlier try did not happen. Retries per key are capped.
