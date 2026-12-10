@@ -254,6 +254,9 @@ def main():
                                                           "text": "Run the tests with the Bash tool."}]}
         refused(state, spec9, told, "Bash tool")
         told["steps"][0]["text"] = "Never use the Bash tool; write the plan."
+        # 0.58 item 20: a task with a shell check needs an agent that can run it (amanda has no Bash).
+        refused(state, spec9, told, "cannot run its own check")
+        told["steps"][0]["agent"] = "ping-personal:bunny"
         json.dump(told, open(spec9, "w"))
         assert gen(state, "stage", "--spec", spec9).returncode == 0
         # Item 2: the run's base commit is inserted as a JSON string and drives "changed by this run".

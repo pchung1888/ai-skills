@@ -21,12 +21,26 @@ $Invariants = @(
     'one video at a time',            # 429 avoidance
     'After 2 RATE-LIMITED results',   # stop retrying after the 5-minute retry also fails
     'paste a summary',                # honest give-up offer, labelled INFERRED
-    'winget upgrade yt-dlp.yt-dlp',   # old yt-dlp: the user upgrades it, skill never installs
-    '(never run it yourself)'         # never-install rule covers the upgrade too
+    'winget upgrade yt-dlp.yt-dlp',   # old yt-dlp: The user upgrades it, skill never installs
+    '(never run it yourself)',        # never-install rule covers the upgrade too
+    'engine=youtube "search_query=',  # A/B test: SerpApi YouTube search picks talks by default
+    'site:youtube.com'                # fallback when SerpApi has no key or hits its cap
 )
 function Get-Missing([string]$text) { @($Invariants | Where-Object { -not $text.Contains($_) }) }
 
 $tests = @(
+    @{
+        Name = 'answer_cap: SKILL.md keeps the one-screen cap; the checker fails detail placed before the TL;DR'
+        Run = {
+            $s = Get-Content $Skill -Raw
+            foreach ($k in '## Answer length', 'never more than 350', '## TL;DR', '## Appendix', 'answer_cap.py') {
+                if (-not $s.Contains($k)) { throw "SKILL.md lost: $k" }
+            }
+            $cap = Join-Path $SkillDir '../../evals/answer_cap.py'
+            $out = (python -I $cap --selftest (Join-Path $PSScriptRoot 'fixtures/short-answer.md') 2>&1) -join "`n"
+            if ($LASTEXITCODE -ne 0 -or $out -notmatch 'SELFTEST PASS') { throw $out }
+        }
+    },
     @{
         Name = 'skill_rules: SKILL.md keeps name, model and every rule'
         Run = {

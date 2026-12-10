@@ -118,6 +118,31 @@ def test_escalate_raises_in_tally():
     _assert(raised, "ESCALATE must raise ValueError in the 5-seat tally, not silently become ABSTAIN")
 
 
+def test_six_seat_needs_four():
+    """Gemini seat present: 6 votes need 4 to win; 3-3 is no majority -> FIX."""
+    r = tally_votes([_v("PASS")] * 3 + [_v("FIX")] * 3)
+    _assert(r["verdict"] == "FIX" and r["majority_needed"] == 4, f"3-3: {r}")
+    r = tally_votes([_v("PASS")] * 3 + [_v("BLOCK")] * 3)
+    _assert(r["verdict"] == "FIX", f"3 PASS 3 BLOCK must not PASS: {r}")
+    r = tally_votes([_v("PASS")] * 4 + [_v("FIX")] * 2)
+    _assert(r["verdict"] == "PASS", f"4 PASS of 6: {r}")
+    r = tally_votes([_v("BLOCK")] * 4 + [_v("PASS")] * 2)
+    _assert(r["verdict"] == "BLOCK", f"4 BLOCK of 6: {r}")
+    r = tally_votes([_v("PASS")] * 3 + [_v("ABSTAIN")] * 3)
+    _assert(r["verdict"] == "FIX", f"3 PASS + 3 ABSTAIN of 6 is insufficient: {r}")
+    _assert(tally_votes([_v("PASS")] * 5)["majority_needed"] == 3, "5 seats keep the 3 bar")
+
+
+def test_blank_stdin_line_is_not_a_seat():
+    """3 PASS 2 FIX on stdin with a stray blank line stays a 5-seat PASS (bar 3)."""
+    import json, subprocess
+    stdin = '{"VOTE":"PASS"}\n{"VOTE":"PASS"}\n\n{"VOTE":"PASS"}\n{"VOTE":"FIX"}\n{"VOTE":"FIX"}\n'
+    r = subprocess.run([sys.executable, str(LIB_DIR / "tally.py")], input=stdin,
+                       capture_output=True, text=True, cwd=str(SKILL_DIR))
+    out = json.loads(r.stdout)
+    _assert(out["verdict"] == "PASS" and out["majority_needed"] == 3, f"blank line became a seat: {out}")
+
+
 def _run_tally(extra, votes):
     import subprocess
     return subprocess.run([sys.executable, str(LIB_DIR / "tally.py")] + extra + ["--votes"] + votes,
@@ -189,6 +214,8 @@ TESTS = [
     ("B5g_five_seat_normal", test_b5g_five_seat_normal),
     ("B5h_invalid_counted_as_abstain", test_b5h_invalid_counted_as_abstain),
     ("ESCALATE_raises_in_tally", test_escalate_raises_in_tally),
+    ("six_seat_needs_four", test_six_seat_needs_four),
+    ("blank_stdin_line_is_not_a_seat", test_blank_stdin_line_is_not_a_seat),
     ("reviewed_sha", test_reviewed_sha),
     ("reviewed_sha_refusals", test_reviewed_sha_refusals),
     ("expect_head", test_expect_head),

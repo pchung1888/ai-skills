@@ -2,7 +2,7 @@
 
 Usage: python test_revision_fixes.py
 Needs Node with Playwright: set NODE_PATH to a node_modules folder that holds playwright.
-Example: NODE_PATH=C:/Program Files/nodejs/node_modules
+Example: NODE_PATH=D:/tools/node_modules
 Each test drives headless Chromium on a made-up page built with revision.py inject.
 The last line is REVISION FIX TESTS PASS or REVISION FIX TESTS FAIL.
 """
@@ -16,7 +16,9 @@ from pathlib import Path
 
 SKILLS_DIR = Path(__file__).resolve().parents[2]
 REVISION_PY = SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.py"
-DEFAULT_NODE_PATH = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()  # global npm folder
+# Global npm node_modules, then the playwright copy inside @playwright/cli.
+_NPM_ROOT = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()
+DEFAULT_NODE_PATH = os.pathsep.join([_NPM_ROOT, _NPM_ROOT + "/@playwright/cli/node_modules"])
 
 PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Tea Notes</title></head><body>
@@ -64,7 +66,7 @@ const [mode, pagePath, savedPath] = process.argv.slice(2);
 const url = (p) => "file:///" + p.replace(/\\/g, "/");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, channel: "msedge" }));
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 }, acceptDownloads: true });
   const page = await ctx.newPage();
   const out = {};

@@ -131,6 +131,43 @@ function Get-WalkRuleLineEdited([string]$rule, [scriptblock]$editHtml) {
     }
     finally { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue }
 }
+# Build a variant of the phase0 spec made by fixtures/walk/talk_spec.py (changes such as noq, team, noflow).
+# Returns the build result, the walk-check result and the page text. The temp folder is removed.
+function Get-WalkVariant([string[]]$changes) {
+    $d = New-WalkTmp
+    try {
+        $spec = Join-Path $d 'spec.json'
+        python (Join-Path $Fix 'walk/talk_spec.py') $WalkSpec $spec @changes | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "talk_spec.py failed for: $changes" }
+        $page = Join-Path $d 'page.html'
+        $b = Invoke-WalkBuild $spec $page
+        $c = $null; $h = ''
+        if ($b.Code -eq 0) { $c = Invoke-WalkCheck $page $spec; $h = Read-WalkPageText $page }
+        return [pscustomobject]@{ Build = $b; Check = $c; Html = $h }
+    }
+    finally { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue }
+}
+# --- page taste helpers (page_taste.py) ---
+$Taste = Join-Path $SkillDir 'page_taste.py'
+$TasteFix = Join-Path $Fix 'taste'
+# Copy fixtures/taste/good.html to a temp file with $from replaced by $to (must occur at least once; '' = no edit),
+# run "page_taste.py lint" with the fixture rules and spec, and return its output and exit code.
+function Invoke-TasteLint([string]$from = '', [string]$to = '') {
+    $d = Join-Path ([IO.Path]::GetTempPath()) ('tasteeval-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory $d | Out-Null
+    try {
+        $h = [IO.File]::ReadAllText((Join-Path $TasteFix 'good.html'))
+        if ($from) {
+            if (-not $h.Contains($from)) { throw "edit target not found in good.html: $from" }
+            $h = $h.Replace($from, $to)
+        }
+        $page = Join-Path $d 'page.html'
+        [IO.File]::WriteAllText($page, $h, [Text.UTF8Encoding]::new($false))
+        $o = (python $Taste lint $page --rules (Join-Path $TasteFix 'rules.json') --spec (Join-Path $TasteFix 'spec.json') 2>&1 | Out-String)
+        return [pscustomobject]@{ Code = $LASTEXITCODE; Out = $o }
+    }
+    finally { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue }
+}
 $WalkJs = Join-Path $WalkDir 'walk.js'
 # The hero_visual line of phase0.walk.json; replacing it with '' gives a spec without a hero picture.
 $HeroVisualLine = '"hero_visual": {"svg_file": "phase0-hero.svg", "caption": "Every new piece ships switched off until the go decision."},'
@@ -357,6 +394,8 @@ $tests = @(
                 $page = Join-Path $d 'page.html'
                 $b = Invoke-WalkBuild $spec $page
                 if ($b.Code -ne 0) { throw "walk-build failed (exit $($b.Code)): $($b.Out)" }
+                # A new page opens with revision mode off, so a first click never drops a pin by accident.
+                if ([IO.File]::ReadAllText($page) -notmatch '<html[^>]*data-rev-default="off"') { throw 'walk page must open with revision mode off (data-rev-default="off")' }
                 $c = Invoke-WalkCheck $page $spec
                 if ($c.Code -ne 0) { throw "walk-check rejected the good page (exit $($c.Code)): $($c.Out)" }
                 $m = [regex]::Match($c.Out, 'SCORE brief (\d+)/(\d+)')
@@ -926,6 +965,180 @@ $tests = @(
             $bad = '"svg": {"svg": "<svg viewBox=\"0 0 600 100\" role=\"img\" aria-label=\"tiny box test\"><rect x=\"10\" y=\"10\" width=\"40\" height=\"30\"/><text x=\"14\" y=\"30\" style=\"font-family:var(--sans);font-size:15px\">A much too long label here</text></svg>"'
             $l = Get-WalkRuleLine 'svg-text-fits' '"svg_file": {"file": "strangler.svg"' $bad
             if ($l -notmatch '^MISS.*A much too long label') { throw "overflowing label not flagged: $l" }
+        }
+    },
+    @{
+        Name = 'walk_questions_off: "questions": false gives a page with no question, self-check, decision box, counter or recap, and walk-check passes'
+        Run = {
+            $r = Get-WalkVariant @('noq', 'noqlinks')
+            if ($r.Build.Code -ne 0) { throw "walk-build failed: $($r.Build.Out)" }
+            if ($r.Check.Code -ne 0) { throw "walk-check rejected the page: $($r.Check.Out)" }
+            if ($r.Check.Out -notmatch '(?m)^PASS\s+questions-none\b') { throw "no PASS line for questions-none" }
+            foreach ($bad in @('<fieldset class="q"', '<details class="check"', 'Decision needed', 'class="qcount"', 'id="clear"', 'class="recap"')) {
+                if ($r.Html.Contains($bad)) { throw "page still holds $bad" }
+            }
+            foreach ($good in @('>Copy comments</button>', 'data-opts="noq"', 'Save comment')) {
+                if (-not $r.Html.Contains($good)) { throw "page lacks $good" }
+            }
+        }
+    },
+    @{
+        Name = 'walk_questions_off_dead_links: "questions": false with a link to #q3 left in the spec makes walk-build stop and name the link'
+        Run = {
+            $r = Get-WalkVariant @('noq')
+            if ($r.Build.Code -eq 0) { throw "walk-build accepted a spec that links to removed questions" }
+            if ($r.Build.Out -notmatch 'questions is false, but the spec still links to #q') { throw "wrong message: $($r.Build.Out)" }
+        }
+    },
+    @{
+        Name = 'walk_voice_team: "voice": "team" removes "you" from the builder labels; the default page keeps them'
+        Run = {
+            $labels = @('you are here', 'Check yourself:', 'Before you answer:', 'You answer at the end')
+            $def = Get-WalkVariant @()
+            foreach ($l in $labels) { if (-not $def.Html.Contains($l)) { throw "default page lost its label: $l" } }
+            $r = Get-WalkVariant @('team')
+            if ($r.Check.Code -ne 0) { throw "walk-check rejected the team page: $($r.Check.Out)" }
+            foreach ($l in $labels) { if ($r.Html.Contains($l)) { throw "team page still says: $l" } }
+            foreach ($l in @('current step', 'Quick check:', 'Before the answers:', 'Answers go on the answer sheet at the end.')) {
+                if (-not $r.Html.Contains($l)) { throw "team page lacks: $l" }
+            }
+        }
+    },
+    @{
+        Name = 'walk_flow_chart_off: "flow_chart": false drops the flow section, keeps the left step list, leaves no link to #flow, and walk-check passes'
+        Run = {
+            $r = Get-WalkVariant @('noflow')
+            if ($r.Build.Code -ne 0) { throw "walk-build failed: $($r.Build.Out)" }
+            if ($r.Check.Code -ne 0) { throw "walk-check rejected the page: $($r.Check.Out)" }
+            if ($r.Check.Out -notmatch '(?m)^PASS\s+order-no-chart\b') { throw "no PASS line for order-no-chart" }
+            if ($r.Html.Contains('<section class="sec" id="flow"') -or $r.Html.Contains('href="#flow"')) { throw "page still has the flow section or a link to it" }
+            if ($r.Html -notmatch '<nav class="mf"') { throw "left step list is gone" }
+            if (-not $r.Html.Contains('&lt;- Back to the top')) { throw "steps have no Back to the top link" }
+        }
+    },
+    @{
+        Name = 'walk_check_opts_match_spec: a page that claims noflow while its spec keeps the chart fails opts-match-spec'
+        Run = { Assert-WalkRuleFails 'opts-match-spec' -editHtml { param($h) $h.Replace('<main id="main">', '<main id="main" data-opts="noflow">') } }
+    },
+    @{
+        Name = 'walk_recap_needs_two: one takeaway prints no recap list; the default page with twelve takeaways prints it'
+        Run = {
+            if (-not (Get-WalkVariant @()).Html.Contains('<details class="recap">')) { throw "default page lost its recap list" }
+            $r = Get-WalkVariant @('one-takeaway')
+            if ($r.Build.Code -ne 0) { throw "walk-build failed: $($r.Build.Out)" }
+            if ($r.Html.Contains('<details class="recap">')) { throw "a one-item recap list was printed" }
+        }
+    },
+    @{
+        Name = 'walk_glossary_capitals: a glossary term in capitals does not mark the same word in lowercase; a mixed-case term still does'
+        Run = {
+            $rx = '<span class="term"[^>]*>switch</span>'
+            if ((Get-WalkPage) -notmatch $rx) { throw "term Switch no longer marks the word switch" }
+            if ((Get-WalkPage '["Switch", "An on/off setting' '["SWITCH", "An on/off setting') -match $rx) { throw "term SWITCH marked the lowercase word switch" }
+        }
+    },
+    @{
+        Name = 'walk_figure_fills_width: walk.css lets a figure placed directly in a section fill the content width'
+        Run = {
+            $css = [IO.File]::ReadAllText((Join-Path $WalkDir 'walk.css'))
+            if (-not $css.Contains('section.sec>figure>.fig:not(.flowfig)>svg{max-width:none}')) { throw "walk.css lost the full-width figure rule" }
+        }
+    },
+    @{
+        Name = 'walk_revision_save_in_artifact: the revision Save asks the claude.ai downloads capability and falls back to download, then clipboard'
+        Run = {
+            $j = [IO.File]::ReadAllText((Join-Path $WalkDir 'revision/revision.js'))
+            foreach ($k in @('window.claude.use("downloads")', 'function blobSave()', 'function copySave()')) {
+                if (-not $j.Contains($k)) { throw "revision.js lacks $k" }
+            }
+        }
+    },
+    @{
+        Name = 'taste_lint_good: page_taste.py lint passes fixtures/taste/good.html with no FAIL and no WARN'
+        Run = {
+            $r = Invoke-TasteLint
+            if ($r.Code -ne 0 -or $r.Out -notmatch 'TASTE PASS \(0 fail, 0 warn\)') { throw "good fixture not clean (exit $($r.Code)): $($r.Out)" }
+        }
+    },
+    @{
+        Name = 'taste_lint_fail_rules: one edit to the good page per rule makes page_taste.py lint exit 1 with a FAIL line for that rule'
+        Run = {
+            $li = 'The page has three steps.'
+            $long = 'The team moves the first page and then the second page and then the third page and then every other page after that.'
+            $cases = @(
+                @('ascii-only', 'one page at a time.', ('one page ' + [char]0x2014 + ' at a time.')),
+                @('sentence-length', 'Each page passes its tests before release.', $long),
+                @('dead-link', 'href="#s1"', 'href="#s9"'),
+                @('empty-heading', '<h3>More on the tests</h3>', '<h3>More on the tests</h3><h3>Second heading</h3>'),
+                @('folded-content', '<h3>More on the tests</h3>', '<details><summary>More</summary><h3>More on the tests</h3></details>'),
+                @('voice-team', $li, 'You run three steps.'),
+                @('no-questions', $li, 'Does the page have three steps?'),
+                @('standalone', 'href="#s1"', 'href="notes.html"'),
+                @('private-link', 'href="#s1"', 'href="https://example.com/dev-notes.html"'),
+                @('banned-label', $li, 'The build half has three steps.')
+            )
+            foreach ($c in $cases) {
+                $r = Invoke-TasteLint $c[1] $c[2]
+                if ($r.Code -ne 1) { throw "$($c[0]): exit $($r.Code), expected 1`n$($r.Out)" }
+                if ($r.Out -notmatch "(?m)^FAIL\s+$([regex]::Escape($c[0]))\b") { throw "$($c[0]): no FAIL line`n$($r.Out)" }
+            }
+        }
+    },
+    @{
+        Name = 'taste_lint_warn_rules: the guessing rules print WARN and keep exit 0; an allowed name is not flagged'
+        Run = {
+            $li = 'The page has three steps.'
+            $rem = '<div class="remember"><p class="say">Tests come before code.</p></div>'
+            $cases = @(
+                @('effort-estimate', $li, 'The work takes 15 to 30 days.'),
+                @('named-assignment', $li, 'Alex will build the page.'),
+                @('takeaway-budget', $rem, ($rem + $rem + $rem)),
+                @('step-needs-figure', '<figure><div class="fig"><svg', '<div><div><span'),
+                @('spec-drift', '<p class="say">Tests come before code.</p>', '<p class="say">Code comes after tests.</p>')
+            )
+            foreach ($c in $cases) {
+                $r = Invoke-TasteLint $c[1] $c[2]
+                if ($r.Code -ne 0) { throw "$($c[0]): exit $($r.Code), expected 0 (a WARN never fails)`n$($r.Out)" }
+                if ($r.Out -notmatch "(?m)^WARN\s+$([regex]::Escape($c[0]))\b") { throw "$($c[0]): no WARN line`n$($r.Out)" }
+            }
+            $r = Invoke-TasteLint $li 'The My preferences page has three steps.'
+            if ($r.Out -match 'voice-team') { throw "the allowed name My preferences was flagged: $($r.Out)" }
+        }
+    },
+    @{
+        Name = 'taste_cross: two pages whose shared chart and step count differ fail page_taste.py cross; the same page twice passes'
+        Run = {
+            $d = Join-Path ([IO.Path]::GetTempPath()) ('tasteeval-' + [guid]::NewGuid().ToString('N'))
+            New-Item -ItemType Directory $d | Out-Null
+            try {
+                $good = Join-Path $TasteFix 'good.html'
+                $o = (python $Taste cross $good $good 2>&1 | Out-String)
+                if ($LASTEXITCODE -ne 0 -or $o -notmatch 'TASTE PASS') { throw "the same page twice did not pass: $o" }
+                $other = Join-Path $d 'other.html'
+                $h = [IO.File]::ReadAllText($good).Replace('>Three steps<', '>Four steps<').Replace('The page has three steps.', 'The page has four steps.').Replace('Each page passes its tests before release.', 'Each page passes its own tests before release.')
+                [IO.File]::WriteAllText($other, $h, [Text.UTF8Encoding]::new($false))
+                $o = (python $Taste cross $good $other 2>&1 | Out-String)
+                if ($LASTEXITCODE -ne 1) { throw "exit $LASTEXITCODE, expected 1: $o" }
+                foreach ($k in @('(?m)^FAIL\s+shared-chart-differs', '(?m)^WARN\s+count-differs\s+steps', '(?m)^WARN\s+fact-worded-two-ways')) {
+                    if ($o -notmatch $k) { throw "cross output lacks $k`n$o" }
+                }
+            }
+            finally { Remove-Item $d -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    },
+    @{
+        Name = 'page_taste_wired: references/page-taste.md exists and SKILL.md, walk-page.md, md-to-html and critic-judge point at the taste rules or the checker'
+        Run = {
+            $t = Join-Path $Refs 'page-taste.md'
+            if (-not (Test-Path $t)) { throw "references/page-taste.md missing" }
+            $body = Get-Content $t -Raw
+            foreach ($k in @('## Rules for every page', '## Chart defaults', '## Click panel', '## Hero picture', '## Project rules', 'page_taste.py')) {
+                if (-not $body.Contains($k)) { throw "page-taste.md lacks $k" }
+            }
+            $skills = Split-Path $SkillDir -Parent
+            $files = @($Skill, (Join-Path $Refs 'walk-page.md'), (Join-Path $skills 'personal-md-to-html/SKILL.md'))
+            foreach ($f in $files) { if (-not (Get-Content $f -Raw).Contains('page-taste.md')) { throw "$f does not point at page-taste.md" } }
+            if (-not (Get-Content (Join-Path $skills 'personal-critic-judge/SKILL.md') -Raw).Contains('page_taste.py')) { throw "critic-judge does not run page_taste.py in its editorial review" }
         }
     },
     @{

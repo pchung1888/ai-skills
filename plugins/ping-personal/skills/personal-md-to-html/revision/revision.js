@@ -1400,13 +1400,33 @@
     if (html == null) { rev.toast("Save failed: this page has no snapshot - rebuild it with revision.py inject"); return; }
     var d = new Date(), p2 = n => ("0" + n).slice(-2);
     var stem = docId.replace(/-[0-9a-f]{8}$/, "");
-    var a = el_("a"); a.download = stem + ".rev-" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "-" + p2(d.getHours()) + p2(d.getMinutes()) + ".html";
-    a.href = URL.createObjectURL(new Blob([html], { type: "text/html" })); a.setAttribute("data-rev-ui", "");
-    doc.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    rev.ui.toolbar.querySelector('[data-rev-act="save"]').removeAttribute("data-dirty");
-    // a page cannot read the real folder path, so the message names the browser's download folder
-    rev.toast("Saved " + a.download + " to your browser's download folder", null, null, 10000, true);
+    var name = stem + ".rev-" + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + "-" + p2(d.getHours()) + p2(d.getMinutes()) + ".html";
+    var btn = rev.ui.toolbar.querySelector('[data-rev-act="save"]');
+    function done(msg) { btn.removeAttribute("data-dirty"); rev.toast(msg, null, null, 10000, true); }
+    function blobSave() {
+      var a = el_("a"); a.download = name;
+      a.href = URL.createObjectURL(new Blob([html], { type: "text/html" })); a.setAttribute("data-rev-ui", "");
+      doc.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      // a page cannot read the real folder path, so the message names the browser's download folder
+      done("Saved " + name + " to your browser's download folder");
+    }
+    function copySave() {
+      // the last way out of a frame that refuses downloads: the reader pastes the page into a new .html file
+      if (!navigator.clipboard) { rev.toast("Save failed: no download and no clipboard here", null, null, 10000, true); return; }
+      navigator.clipboard.writeText(html).then(
+        () => done("Copied the page with your pins. Paste it into a new file named " + name),
+        () => rev.toast("Save failed: the browser refused both download and copy", null, null, 10000, true));
+    }
+    // A claude.ai artifact frame refuses a download the page starts itself, so Save asks the artifact's
+    // "downloads" capability first. Outside an artifact window.claude is missing and the normal download runs.
+    if (!(window.claude && typeof window.claude.use === "function")) { blobSave(); return; }
+    window.claude.use("downloads").then(dl => {
+      if (!dl) { copySave(); return; }
+      dl.save({ filename: name, data: new Blob([html], { type: "text/html" }) }).then(
+        () => done("Saved " + name + " to your download folder"),
+        e => { if (e && e.code === "declined") rev.toast("Save cancelled", null, null, 6000, true); else copySave(); });
+    }, copySave);
   }
   rev.exportHtml = exportHtml;
 

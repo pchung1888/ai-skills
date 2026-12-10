@@ -10,6 +10,19 @@ Renders a single `.md` source into a single `.html` page styled like a magazine
 spread (theme `arc`: cream paper, brick-orange accent, serif headlines,
 hollow-circle timeline rails, inline SVG sketches and sparklines).
 
+## Pick the right page first
+
+A page that explains a plan, a decision or a briefing to the user or their team is a walk page. Build it
+with personal-htsw `now --deep --html --walk`, not with this skill. The user rejected the v2 draft style
+for such a page. Use md-to-html when the source is one Markdown file to render as it is.
+
+Before you write or revise any page for readers, read
+`../personal-htsw/references/page-taste.md`, then check the built page:
+
+```bash
+python ../personal-htsw/page_taste.py lint <page.html>
+```
+
 ## Triggers (spec section 2)
 
 - `/personal-md-to-html <path>` - render `<path>` to `<path>.html` next to source.
@@ -98,7 +111,7 @@ runtime, run `python vendor/vendor_html_plan.py <html-plan runtime folder>`, whi
 
 `--style v2` is opt-in; without it the arc page is unchanged. It reads every paragraph as one idea.
 `styles/v2/render.py` asks `typepicker.py` for 2 or 3 diagram types for that idea. It draws each type
-from `styles/v2/templates/` in 3 looks, using `styles/v2/tokens.css`. Revision mode is switched on.
+from `styles/v2/templates/` in 3 looks, using `styles/v2/tokens.css`. The revision kit is included and starts switched off; click the pen to pin comments.
 - Tries 1-2: `md-to-html.py page.md --style v2` writes an option sheet. Pin the figures you like.
 - Tries 3-4: `md-to-html.py page.md --style v2 --pins pins.json` shows only the pinned figures.
   `pins.json` is a JSON list such as `["i2-timeline-3"]` (idea number, type, look). An idea with no pin
@@ -274,9 +287,10 @@ The skill never asks the reader a question during a revise.
    change is not visible becomes kept. A style change made outside the pinned element adds the
    screenshot path, relative to the ledger, as the row's `proof`.
    Then the coordinator runs contrast_check.mjs for the color check in light and dark mode:
-   `node "${CLAUDE_PLUGIN_ROOT}/skills/personal-md-to-html/revision/contrast_check.mjs" <v2.html>` (NODE_PATH
-   must reach a `node_modules` folder that holds `playwright` with Chromium; example path shape:
-   `NODE_PATH=D:/tools/node_modules`. The skill never downloads Playwright; if it is missing, say so and stop).
+   `node "${CLAUDE_PLUGIN_ROOT}/skills/personal-md-to-html/revision/contrast_check.mjs" <v2.html>` (it finds
+   `playwright` through NODE_PATH, else in the global npm `node_modules` or inside `@playwright/cli`;
+   example: `NODE_PATH=D:/tools/node_modules`. It runs Playwright's Chromium, or the installed Edge when that
+   browser is not downloaded. The skill never downloads Playwright; if it is missing, say so and stop).
    Every `unreadable` line (under 3:1: white on a light color, dark on a dark
    color) is fixed and the check re-run until `CONTRAST PASS`; `weak` lines go in the report table.
 7. Check the count: `python .../revision.py report <stem>.pins.json <v2.html> --v1 <saved.html>`. Pins in

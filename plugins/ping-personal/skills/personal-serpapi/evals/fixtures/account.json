@@ -1,0 +1,3 @@
+{"account_id": "1", "api_key": "FAKEKEY-0123456789", "account_email": "someone@example.com", "plan_name": "Free Plan",
+ "searches_per_month": 250, "plan_searches_left": 250, "extra_credits": 1000, "total_searches_left": 1250,
+ "this_month_usage": 0, "this_hour_searches": 0, "account_rate_limit_per_hour": 50}

@@ -320,7 +320,7 @@ def main(argv: list[str] | None = None) -> int:
         spec = importlib.util.spec_from_file_location("revision", HERE / "revision" / "revision.py")
         revision = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(revision)
-        original_html, html, _, inject_notes, _ = revision.inject_page(out_path, "on", args.input.name)
+        original_html, html, _, inject_notes, _ = revision.inject_page(out_path, "off", args.input.name)
         for inject_note in inject_notes:
             print(inject_note)
         text_diff_offset = revision.compare_content_text(original_html, html)

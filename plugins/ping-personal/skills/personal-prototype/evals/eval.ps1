@@ -49,10 +49,10 @@ $tests = @(
         }
     },
     @{
-        Name = 'F04 delegates_present: /browse, an iterate beat, a durable-run option, and a ship path are all named'
+        Name = 'F04 delegates_present: the built-in browser, an iterate beat, a durable-run option, and a ship path are all named'
         Run = {
             $s = Get-Content $Skill -Raw
-            if ($s -notmatch '/browse')   { throw "/browse (PREVIEW delegate) not named" }
+            if ($s -notmatch 'mcp__Claude_Browser__') { throw "built-in browser (PREVIEW delegate) not named" }
             if ($s -notmatch '(?i)iterate') { throw "iterate beat (ITERATE) not named" }
             if ($s -notmatch '/personal-workflow|/personal-goal') { throw "no durable-run option (personal-workflow/personal-goal) named" }
             if ($s -notmatch '/ship|commit-push-pr') { throw "no ship path named" }

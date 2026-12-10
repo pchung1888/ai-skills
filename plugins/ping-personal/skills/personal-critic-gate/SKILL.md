@@ -1,7 +1,7 @@
 ---
 name: personal-critic-gate
 model: sonnet
-description: Adversarial-review gate (critic vote). Fires a 5-seat panel (ms-mario, amanda, rhea+coin, domain seat, codex/iris) before high-risk actions, 3-of-5 majority. Two operating modes -- interactive PAUSE (default) and autonomous AUTO-RESOLVE. Triggers on /personal-critic-gate [artifact-or-diff].
+description: Adversarial-review gate (critic vote). Fires a 5-seat panel (ms-mario, amanda, rhea+coin, domain seat, codex/iris) before high-risk actions, 3-of-5 majority; a 6th Gemini seat joins when the agy CLI answers its probe (then 4-of-6). Two operating modes -- interactive PAUSE (default) and autonomous AUTO-RESOLVE. Triggers on /personal-critic-gate [artifact-or-diff].
 ---
 
 # /personal-critic-gate
@@ -115,9 +115,15 @@ Seat 4 was assigned.
 
 ---
 
-## Voting Model (5 seats, majority 3-of-5)
+## Voting Model (5 seats, majority 3-of-5; 6 seats with Gemini, majority 4-of-6)
 
 The proposer no longer votes. The 5 seats review the proposer's artifact.
+
+Seat 6 (Gemini, via the Antigravity `agy` CLI) sits whenever Seat 5 sits and
+`gemini_available: true` (see Preflight Gemini Probe). It is a binding vote: the
+panel becomes 6 seats and the bar becomes 4-of-6. A 3-3 split is no majority, so
+FIX. When Gemini is unavailable the panel stays 5 seats and 3-of-5, with no
+ABSTAIN placeholder: pass `tally.py` only the votes of seats that sat.
 
 ---
 
@@ -147,6 +153,7 @@ Each seat casts ONE VOTE returning a final JSON object:
 | 3 | rhea (quality + security + MASTER OF COIN) | tests, security boundaries, token cost vs value; recommends pause/defer when spend is not justified |
 | 4 | domain seat (vex or maggie -- see routing table) | data/parser/SQL artifacts -> vex; design/architecture/UI -> maggie |
 | 5 | codex via Agent tool (`subagent_type: "codex:codex-rescue"`) or iris when codex unavailable | fresh-context skeptic review; all existing Vote-3 dispatch text, read-only guard lines, and balanced-scan parse rule apply EXACTLY as documented |
+| 6 | Gemini via `lib/gemini_seat.py` (only when `gemini_available: true`) | second cross-vendor skeptic, claim-blind, same brief and parse rule as Seat 5 codex |
 
 Vote values (diff/plan artifacts):
 
@@ -165,8 +172,10 @@ empty catch, removed assertion) with no written reason: automatic `FIX`.
 Canonical parse/tally implementations:
 - `lib/vote_parser.py` -- quote-aware balanced-scan extraction of the LAST
   valid vote JSON from reviewer text. `python lib/vote_parser.py < textfile`
-- `lib/tally.py` -- takes 5 seat votes (JSON lines or --votes args), outputs
-  verdict PASS/FIX/BLOCK by majority 3-of-5. `python lib/tally.py --votes ...`
+- `lib/tally.py` -- takes one vote per seat that sat (JSON lines or --votes args),
+  outputs verdict PASS/FIX/BLOCK by majority: 3-of-5, or 4-of-6 with Seat 6.
+  `python lib/tally.py --votes ...`
+- `lib/gemini_seat.py` -- Seat 6 probe and read-only review through `agy`.
 
 Tally format (print verbatim):
 
@@ -176,7 +185,9 @@ Seat 2 (amanda):           PASS -- {"VOTE":"PASS","why":"..."}
 Seat 3 (rhea+coin):        FIX  -- {"VOTE":"FIX","why":"..."}
 Seat 4 (vex, data route):  PASS -- {"VOTE":"PASS","why":"..."}
 Seat 5 (codex, RO):        FIX  -- {"VOTE":"FIX","why":"..."}
-Verdict: FIX (3 of 5)
+Seat 6 (gemini, RO):       FIX  -- {"VOTE":"FIX","why":"..."}
+Verdict: FIX (4 of 6)
+gemini_available: true
 Reviewed: <sha>
 ```
 
@@ -185,8 +196,8 @@ Planning-time blocks (no --sha, no --final) print `Reviewed: n/a (uncommitted)`.
 commit being merged or shipped is stale: its PASS does not count. An owner's "ship anyway" on
 a FIX is never blocked by this.
 
-Decision: outcome with 3+ seats wins. If no outcome reaches 3 (no majority):
-FIX (safe default). See `lib/tally.py` for full tie/insufficient handling.
+Decision: outcome with 3+ seats wins (4+ when Seat 6 sat). If no outcome
+reaches the bar (no majority): FIX (safe default). See `lib/tally.py` for full tie/insufficient handling.
 
 ---
 
@@ -212,6 +223,29 @@ If the probe passes: dispatch codex as Seat 5 as documented below.
 
 ---
 
+## Preflight Gemini Probe (decides whether Seat 6 sits)
+
+Run once per gate run, in the same message as the codex probe:
+
+```bash
+python plugins/ping-personal/skills/personal-critic-gate/lib/gemini_seat.py --probe
+```
+
+The script first looks for the `agy` binary on disk (PATH, then
+`%LOCALAPPDATA%\agy\bin\agy.exe`). No process starts, so a box without agy
+(DEVHOST, DEVHOST2) prints `GEMINI_UNAVAILABLE: agy not installed` in
+well under a second and costs no model quota. Only when agy exists does it send
+one read-only "reply PROBE_OK" prompt (measured 11-12 s on the author's desktop).
+
+- `GEMINI_PROBE_OK <s>s <model>` (exit 0): record `gemini_available: true`; Seat 6 sits.
+- `GEMINI_UNAVAILABLE: <reason>` (exit 2): record `gemini_available: false` and the
+  reason; say "gemini unavailable -- 5-seat panel"; no Seat 6, no ABSTAIN.
+
+agy exits 0 even when it is stuck at a sign-in prompt, so only `PROBE_OK` in the
+output counts. If the reason says sign-in, tell the user to run `agy` once and sign in.
+
+---
+
 ## How to Dispatch (step-by-step)
 
 1. **Resolve the artifact.** Resolve `$ARGUMENTS` to concrete artifact text
@@ -229,12 +263,12 @@ If the probe passes: dispatch codex as Seat 5 as documented below.
 3. **Print the mode line and validate the phase** exactly as Mode Discovery
    steps 5-6 say (halt on a phase mismatch).
 
-4. **Run preflight codex probe** (see Preflight Codex Probe above). Determine
-   whether Seat 5 is codex or iris.
+4. **Run preflight codex probe and Gemini probe** (see both Preflight sections).
+   Determine whether Seat 5 is codex or iris, and whether Seat 6 sits.
 
 5. **State the cost estimate** (unless `--quiet` is set):
-   "Firing 5-seat panel. Estimated MEDIUM bucket
-   (~150-400K tokens). Proceed? [auto-yes in autonomous mode; PAUSE in
+   "Firing 5-seat panel (6 with Gemini). Estimated MEDIUM bucket
+   (~150-400K Claude tokens; Seat 6 spends Gemini quota, not Claude tokens). Proceed? [auto-yes in autonomous mode; PAUSE in
    interactive mode]"
 
 6. **Determine the reviewer matrix.** Look up the artifact type. If
@@ -366,7 +400,24 @@ If the probe passes: dispatch codex as Seat 5 as documented below.
       applies.
     Full rules, evidence and residual risk: `references/seat5-dispatch.md`.
 
-12. **Wait for all seat reviewers** (seats 1-5, if dispatched). Collect all
+11b. **Dispatch Seat 6 (Gemini)** -- only when Seat 5 sits and
+    `gemini_available: true`. Write the Seat 5 codex brief (same framing, same
+    claim-blind artifact, same final-line VOTE JSON instruction) to a file, then
+    run it through Bash with `run_in_background: true` so it runs next to the
+    Agent seats:
+
+    ```bash
+    python plugins/ping-personal/skills/personal-critic-gate/lib/gemini_seat.py --review --brief-file <brief.md> --cwd <repo root>
+    ```
+
+    The script applies the cross-vendor text strip in code (Requirement section
+    and `ASK:` cells withheld), refuses a brief holding a secret marker (exit 4),
+    runs agy in read-only plan mode, and prints Gemini's answer. Parse the vote
+    with `lib/vote_parser.py`, same retry rule as Seat 5. Exit 2 or 4, or a second
+    parse failure: Seat 6 = ABSTAIN (the panel stays 6, so 4-of-6 still applies)
+    and the tally block says why.
+
+12. **Wait for all seat reviewers** (seats 1-6, if dispatched). Collect all
     results before computing the tally.
 
 13. **Compute and print the tally** per the format above. Use `lib/tally.py`
@@ -387,7 +438,7 @@ If the probe passes: dispatch codex as Seat 5 as documented below.
 
     **Autonomous mode (AUTO-RESOLVE):**
     - Auto-resolve per the majority vote winner WITHOUT pausing.
-    - 3-of-5 majority auto-resolves. Any Stay-Paused-List hit still
+    - The majority (3-of-5, or 4-of-6 with Seat 6) auto-resolves. Any Stay-Paused-List hit still
       hard-pauses regardless of votes.
     - If the winner is PASS: proceed to the next action.
     - If the winner is FIX: pause the goal, write a status file under

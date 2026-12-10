@@ -12,8 +12,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
-const require = createRequire(path.join(process.env.NODE_PATH.split(path.delimiter)[0] || process.cwd(), "x.js"));
+// With no NODE_PATH: the global npm node_modules folder, then the copy inside @playwright/cli.
+if (!process.env.NODE_PATH) {
+  const g = path.dirname(process.execPath) + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules");
+  process.env.NODE_PATH = [g, g + "/@playwright/cli/node_modules"].join(path.delimiter);
+}
+function loadChromium() {
+  for (const d of process.env.NODE_PATH.split(path.delimiter).filter(Boolean)) {
+    try { return createRequire(path.join(d, "x.js"))("playwright").chromium; } catch { /* next */ }
+  }
+  throw new Error("playwright not found");
+}
+// Playwright's own Chromium first; the installed Edge when that browser is not downloaded.
+async function launchChromium(chromium) {
+  try { return await chromium.launch(); } catch { return chromium.launch({ channel: "msedge" }); }
+}
 const args = process.argv.slice(2);
 const PALETTE = ["yellow", "pink", "blue", "green", "orange", "purple", "teal", "gray"];
 if (args.includes("--palette")) {
@@ -39,7 +52,7 @@ if (args.includes("--palette")) {
   const at = html.lastIndexOf("</body>");
   fs.writeFileSync(built, html.slice(0, at) + block + html.slice(at));
   let chromium;
-  try { ({ chromium } = require("playwright")); } catch {
+  try { chromium = loadChromium(); } catch {
     console.log("CONTRAST PALETTE FAIL: Playwright not found; set NODE_PATH to the node_modules folder that holds it");
     process.exit(2);
   }
@@ -54,7 +67,7 @@ if (args.includes("--palette")) {
     });
   };
   const bad = [];
-  const browser = await chromium.launch();
+  const browser = await launchChromium(chromium);
   try {
     for (const mode of ["light", "dark"]) {
       const ctx = await browser.newContext({ colorScheme: mode, reducedMotion: "reduce" });
@@ -91,7 +104,7 @@ if (!page || !fs.existsSync(page)) {
   process.exit(2);
 }
 let chromium;
-try { ({ chromium } = require("playwright")); } catch {
+try { chromium = loadChromium(); } catch {
   console.log("CONTRAST FAIL: Playwright not found; set NODE_PATH to the node_modules folder that holds it");
   process.exit(2);
 }
@@ -131,7 +144,7 @@ function measure() {
   return { bad, ...seen };
 }
 
-const browser = await chromium.launch();
+const browser = await launchChromium(chromium);
 const report = {};
 try {
   for (const mode of ["light", "dark"]) {

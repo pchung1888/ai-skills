@@ -9,7 +9,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { evalDir, fixtures, launch, newPage, urlOf, skillsDir } from "./lib/harness.mjs";
 
-if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
 const args = process.argv.slice(2);
 const repoRoot = path.resolve(evalDir, "../../../../../..");
 const proofDir = args.indexOf("--proof") >= 0 ? path.resolve(args[args.indexOf("--proof") + 1])

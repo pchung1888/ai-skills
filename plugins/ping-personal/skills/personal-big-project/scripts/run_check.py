@@ -11,6 +11,8 @@ Checks JSON. Example:
   expect: "pass" (default) or "fail" (RED proof). file: optional glob that must match a file (expect "fail"
   only; "**" matches folders). Example: "tests/**/test_invoice.*". cwd: optional folder to run in (default the
   current folder). timeoutSec: per command, default 1800.
+  expectFail: optional, expect "pass" only: 1-based numbers of commands that must exit non-zero instead (a RED
+  test run beside passing commands; generate.py sets it from "fails: <cmd>"). Example: [2]
 
 Commands run through the shell (shell=True). On Windows that is cmd.exe, so the string must work in cmd; a
 command starting with "pwsh " or "powershell " is fine. stdout and stderr are captured as UTF-8 (bad bytes
@@ -84,7 +86,9 @@ def main(path):
         results.append((code, timed_out))
         print(f"[{k}/{len(cmds)}] exit {code}: {last}")
     if expect == "pass":
-        failed = sum(code != 0 for code, _ in results)
+        red = set(spec.get("expectFail") or [])  # 1-based commands that must exit non-zero (no timeout)
+        failed = sum((code == 0 or timed_out) if k in red else code != 0
+                     for k, (code, timed_out) in enumerate(results, 1))
         print(f"{task} CHECK FAIL ({failed} of {len(cmds)} failed)" if failed else f"{task} CHECK PASS")
         return 1 if failed else 0
     for k, (code, timed_out) in enumerate(results, 1):

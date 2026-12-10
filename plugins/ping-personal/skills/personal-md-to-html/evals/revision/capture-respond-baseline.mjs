@@ -1,29 +1,18 @@
 // Captures the text the Respond buttons produce, so later code can be proven to keep it.
 // Usage: node capture-respond-baseline.mjs          writes baseline/respond-{arc,nw,walk}.txt
 //        node capture-respond-baseline.mjs --check  rebuilds and compares; last line says PASS or FAIL
-import { createRequire } from "node:module";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadPlaywright, launch } from "./lib/harness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const skills = path.resolve(here, "../../..");
 const fx = path.join(here, "fixtures");
 const outDir = path.join(here, "baseline");
 const check = process.argv.includes("--check");
-
-// Playwright lookup: NODE_PATH entries, env REV_PW_DIR, then the global npm folder.
-function loadPlaywright() {
-  const dirs = (process.env.NODE_PATH || "").split(path.delimiter).filter(Boolean);
-  if (process.env.REV_PW_DIR) dirs.push(process.env.REV_PW_DIR);
-  dirs.push((process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules")));
-  for (const d of dirs) {
-    try { return createRequire(path.join(d, "x.js"))("playwright"); } catch (e) { /* next */ }
-  }
-  return null;
-}
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rev-baseline-"));
 function run(args) {
@@ -52,9 +41,8 @@ function norm(t) {
 const url = (f) => "file:///" + f.replace(/\\/g, "/");
 const COMMENT = "Baseline comment one";
 
-const pw = loadPlaywright();
-if (!pw) { console.log("RESPOND BASELINE FAIL no playwright"); process.exit(1); }
-const browser = await pw.chromium.launch({ headless: true });
+try { loadPlaywright(); } catch (e) { console.log("RESPOND BASELINE FAIL no playwright"); process.exit(1); }
+const browser = await launch();
 const got = {};
 try {
   async function open(file) {

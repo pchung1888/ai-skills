@@ -107,7 +107,9 @@ its own.
     before it runs them; an edit fails the task as `CHECK EDITED: <file>`, unless
     `scripts/log_row.py signoff-check --file <file>` prints SIGNED. The coordinator writes that row with
     `log_row.py signoff --file <file> --note "<what changed, which reviewer agreed>"` (no task writes one);
-    it binds the file's sha256, so any later edit of a signed file is UNSIGNED again. A check edit that hides
+    it binds the file's sha256, so any later edit of a signed file is UNSIGNED again. `generate.py stage`
+    signs every check file that already differs from `baseCommit` when it builds a stage (a grader the
+    coordinator or an earlier task made), so only an edit made during the stage reads as CHECK EDITED. A check edit that hides
     a product defect (a fixture moved away from a covering toolbar) is a relaxation and goes to the owner.
     Before launch, read every plan line that names a file a check reads against that check: a plan line once
     contradicted the grading design and a task then edited the check to satisfy it. Neither a task nor the
@@ -305,6 +307,32 @@ A blind comparison (graders must not know which setup wrote an answer) names its
 neutrally (`run-01`, never the setup name) and its stage check greps the answer set for every setup name
 and worktree path: a worktree name once leaked through file links and cost a 1.7M-token re-grade.
 
+Order and shape rules the plan follows (each one cost a past run extra stages):
+
+- Lint and format tasks come before the commit task. A commit blocked by a hook stops and reports
+  "commit blocked: <hook line>" in problems; it never does the lint cleanup itself.
+- Every task has a real check: an existing check file, a file its own brief says it writes, or a named
+  done-command gate. generate.py refuses a placeholder (TBD, TODO, `<...>`) or a check script that is nowhere.
+- Two tasks that use one live resource (a database, a login, a port) are never in one parallel step, and a
+  task never runs two test processes against it at once: name the resource in `resources`. Two test assemblies
+  once ran in parallel against one database and one login, which cost 4 suite runs and left a test user behind.
+- A task that uses a review step's findings goes in the NEXT stage: run_state.py saves `reviews/<id>.md` only
+  when the stage ends, and generate.py refuses a later task in the same stage that names the review.
+- A plan bigger than about 20K tokens is split: one file per stage, or every brief says "read only your
+  `## Task <id>` section" (the template already says it). One 42K-token plan was read whole and carried
+  through about 90 calls.
+- A check that must fail (a RED test beside passing commands) is a list command written `fails: <cmd>`.
+  plan_to_stage.py splits a check cell on top-level ` && ` and ` ; ` itself, keeping `(cd X && cmd)` and
+  `set X=1 && cmd` whole.
+
+README start gate. When the deliverable is an app a person starts, the last stage has a task whose check
+starts the app exactly as the README says (pre-flight check 19): a new `pwsh -NoProfile` process, not the
+coordinator's shell; the README's own commands, in order, with no extra variables; then one sign-in through
+the page or the API. Its evidence file names what it saw: the environment name (for example
+`ASPNETCORE_ENVIRONMENT`, `NODE_ENV`) and every app variable the shell already set (an inherited variable
+overrides user secrets). Every other e2e check started the app its own way in a past run, and the owner hit
+the README failure first. The run fixes the README or the startup message, never the gate.
+
 The last stage's check list includes `check_run.py --state-dir <state-dir> --only owner-report` (the
 Evidence and Merge danger sections), so the report shape fails inside the stage, not at close.
 The last stage sets `finalReview: true`: two fresh reviewers, one after the other, report on two
@@ -357,7 +385,10 @@ The next action is CHECK: run
 row lost, side effects within caps, baselines untouched, verdict matching the outcomes, no question
 asked while away, one owner-feedback row per owner message, an owner score) and record `checked pass`
 or `checked fail <names>`. A failed check is never hidden: the verdict gains "RUN CHECK FAIL (<names>)".
-Before CLOSE, the closing ask: in chat and by phone, ask the user for a 1-5 score, what they had to catch
+Before CLOSE, build the return briefing with the personal-return-briefing skill (big-project FINAL
+trigger): `BRIEFING.html` in the state folder, its path in the closing phone message. Name any
+screenshot pair `<name>.old.png` / `<name>.new.png` so the briefing shows it side by side.
+Then the closing ask: in chat and by phone, ask the user for a 1-5 score (halves such as 4.5 are fine), what they had to catch
 themselves, whether all the work they wanted is done, and show them the owner-feedback tags to correct.
 Their answer is a score row (rule 12). If they are away, close with `record close awaiting-owner-score`; the owner-score
 check stays FAIL until retro mode records it. Then CLOSE: write RETRO.md (Feedback loop),

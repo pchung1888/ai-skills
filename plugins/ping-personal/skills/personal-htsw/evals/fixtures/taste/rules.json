@@ -1,0 +1,10 @@
+{
+ "voice": "team",
+ "no_questions": true,
+ "standalone": true,
+ "no_effort_estimates": true,
+ "banned": ["Build half"],
+ "private_links": ["dev-notes"],
+ "people": ["Alex"],
+ "allow": ["My preferences"]
+}

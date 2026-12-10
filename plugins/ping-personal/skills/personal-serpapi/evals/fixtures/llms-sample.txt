@@ -1,0 +1,6 @@
+# SerpApi
+- API: https://serpapi.com/search
+- [Google AI Mode API](https://serpapi.com/google-ai-mode-api.md): Use SerpApi's Google AI Mode API to scrape Google AI Mode Results.
+- [Bing Shopping API](https://serpapi.com/bing-shopping-api.md): Use SerpApi's Bing Shopping API to scrape Bing Shopping results. Title, link, thumbnail, price, seller and more are available.
+- [Walmart Search API](https://serpapi.com/walmart-search-api.md): Scrape Walmart product search results with SerpApi's Walmart Search Engine Results API. Product titles, descriptions, prices, IDs and more.
+- [Walmart Reviews API](https://serpapi.com/walmart-product-reviews-api.md): Scrape full Walmart reviews with SerpApi's Walmart Reviews API. Ratings and reviews.

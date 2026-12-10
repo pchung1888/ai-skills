@@ -1,8 +1,9 @@
 """
-tally.py -- 5-seat panel tally for personal-critic-gate v0.9.0.
+tally.py -- panel tally for personal-critic-gate.
 
-Takes 5 seat votes (JSON lines on stdin, or --votes arg), outputs verdict
-PASS/FIX/BLOCK by majority 3-of-5.
+Takes one vote per seat that sat (JSON lines on stdin, or --votes args), outputs
+verdict PASS/FIX/BLOCK by majority: 3-of-5, or 4-of-6 when the Gemini seat sat.
+The bar is max(3, seats // 2 + 1). The "3" below is that bar for 5 seats.
 
 Usage:
     echo '{"VOTE":"PASS"}' | python tally.py  # stdin JSON lines, one per seat
@@ -15,8 +16,9 @@ Tally rules:
     - PASS majority (3+)  -> PASS
     - No majority (no value reaches 3) -> FIX (safe default)
     - BLOCK always beats FIX beats PASS (priority order) when tied counts.
-    - ABSTAIN votes are NOT counted toward any outcome and reduce the
-      effective panel size for majority purposes.
+    - ABSTAIN votes are NOT counted toward any outcome. They still count as a
+      seat, so they do not lower the majority bar (6 seats with 1 ABSTAIN still
+      need 4). Blank stdin lines are not seats and are skipped.
     - If --stay-paused flag is set: verdict = PAUSED regardless of vote counts.
 
 Tie/insufficient handling:
@@ -84,24 +86,27 @@ def tally_votes(vote_objects: list[dict], stay_paused: bool = False, sha: str = 
             counts["ABSTAIN"] += 1
 
     effective_votes = counts["PASS"] + counts["FIX"] + counts["BLOCK"]
+    # Majority of the seats that sat: 3 of 5, 4 of 6 (Gemini seat present).
+    # Never below 3, so a short vote list keeps the old 3-vote bar.
+    seats = len(vote_objects)
+    need = max(3, seats // 2 + 1)
 
-    if effective_votes < 3:
+    if effective_votes < need:
         notes.append(
             f"insufficient panel: only {effective_votes} non-abstain votes "
-            "(need 3); defaulting to FIX (safe default)"
+            f"(need {need}); defaulting to FIX (safe default)"
         )
         verdict = "FIX"
     else:
         # Check majority in priority order (BLOCK beats FIX beats PASS).
         verdict = None
         for candidate in PRIORITY:
-            if counts[candidate] >= 3:
+            if counts[candidate] >= need:
                 verdict = candidate
                 break
         if verdict is None:
-            # No candidate reached 3 -- no majority.
             notes.append(
-                "no majority (no value reached 3-of-5); defaulting to FIX (safe default)"
+                f"no majority (no value reached {need}-of-{seats}); defaulting to FIX (safe default)"
             )
             verdict = "FIX"
 
@@ -110,6 +115,7 @@ def tally_votes(vote_objects: list[dict], stay_paused: bool = False, sha: str = 
         "reviewed": reviewed,
         "counts": {k: v for k, v in counts.items() if v > 0},
         "effective_votes": effective_votes,
+        "majority_needed": need,
         "notes": notes,
     }
 
@@ -155,7 +161,7 @@ def parse_vote_line(line: str, seat_num: int) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Tally 5 seat votes for the critic-gate panel."
+        description="Tally the seat votes (5, or 6 with Gemini) for the critic-gate panel."
     )
     parser.add_argument(
         "--votes",
@@ -211,7 +217,8 @@ def main() -> int:
         for i, raw in enumerate(args.votes):
             vote_objects.append(parse_vote_line(raw, i + 1))
     else:
-        lines = sys.stdin.read().strip().split("\n")
+        # A stray blank line is not a seat: counting it would raise the bar (5 -> 6 seats).
+        lines = [ln for ln in sys.stdin.read().split("\n") if ln.strip()]
         for i, line in enumerate(lines):
             vote_objects.append(parse_vote_line(line, i + 1))
 

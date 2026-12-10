@@ -17,6 +17,9 @@ rules hold after a compaction.
 ```text
 <GOAL> <EVERY>-minute tick (unattended). Never ask the owner anything and never wait for them; the only
 exception is the cap question in step 3, sent by phone while the run keeps going. Follow these steps in order.
+Clock: run date before you write any time (chat, STATUS.md, a report, a log row); never write a time from memory.
+Shell: write any script longer than one line (Python, PowerShell) to a file with the Write tool and run the file;
+a long inline heredoc with an apostrophe fails to parse in Git Bash.
 
 1. Quota: run_state.py reads ~/.claude/live-usage/<SESSION_ID>.json itself and refreshes a stale one with
    <QUOTA_PS1>; never type meter numbers into the command.
@@ -39,7 +42,12 @@ exception is the cap question in step 3, sent by phone while the run keeps going
      ~/.claude/projects/<project>/<SESSION_ID>/workflows/<runId>.json. Run
      run_state.py record result <stage> --journal <that path>. Never pass the task output file or a
      subagent journal: they lack the final status, so the stage would be marked interrupted. Turn open HIGH or CRITICAL review findings
-     into ADDED tasks for the next stage and log each in log/decisions.md.
+     into ADDED tasks for the next stage and log each in log/decisions.md. When the record output has
+     "missingProof", copy the screenshots or trace that task's Playwright check really wrote (its
+     test-results or output folder) into <STATE_DIR>/proof/<task id>/, then run run_state.py record proof
+     <stage> <task id>; never make a picture by other means.
+     When a gate changes an expected count (tests, rows, links, items), grep every check file and plan.md for
+     the old number and change each in the same step; a stale count once cost two extra verify stages.
    - LAUNCH or RETRY: write the stage spec (RETRY: only the returned items) from plan.md, run
      python "<SKILL_DIR>/scripts/generate.py" stage --state-dir "<STATE_DIR>" --spec <spec>, then dry-run
      every check once: python "<SKILL_DIR>/scripts/dry_run_checks.py" --state-dir "<STATE_DIR>" --spec <spec>.
@@ -49,9 +57,12 @@ exception is the cap question in step 3, sent by phone while the run keeps going
    - RESUME: relaunch the same script with resumeFromRunId <runId>, then run_state.py record resumed <stage>.
    - HANDOFF: write a handoff into the STATUS.md Now block (state, next action, resume command),
      run_state.py record handoff, and keep going.
-   - FINAL: have ping-personal:dora commit the state folder, push to the target branch and verify the
-     commit with git ls-remote; then run_state.py record final --done-line "<the final stage check's lastLine>" and write
-     OWNER-REPORT.md with the verdict line it prints.
+   - FINAL: first log the push: python "<SKILL_DIR>/scripts/log_row.py" effect --state-dir "<STATE_DIR>" --kind push
+     --count 1 --ref <target branch> --key final-push --note "final push". Then have ping-personal:dora commit the state
+     folder (that row included, so the tree stays clean), push to the target branch and verify the commit with git
+     ls-remote. Every other push goes through log_row.py send --kind push --ref <branch pushed to> -- git push ...
+     (--ref is required when inputs.json lists protected branches). Then run_state.py record final --done-line
+     "<the final stage check's lastLine>" and write OWNER-REPORT.md with the verdict line it prints.
    - CHECK: run python "<SKILL_DIR>/scripts/check_run.py" --state-dir "<STATE_DIR>" --transcript <this session's .jsonl>.
      PASS -> run_state.py record checked pass. FAIL -> fix only what can be fixed honestly (never
      re-take a baseline), run it once more, then record checked pass, or record checked fail <names>
@@ -67,6 +78,10 @@ exception is the cap question in step 3, sent by phone while the run keeps going
 3. Owner messages: log each message the user sent since the last tick, as it arrives, with
    python "<SKILL_DIR>/scripts/log_row.py" owner --state-dir "<STATE_DIR>" --class <class> --skill <skill> --missed "<what>" --quote "<their words>"
    (rule 12). A fix, complaint or premature row also files a skill-friction row by itself.
+   A steer that widens or narrows the scope: re-estimate the open work the way pre-flight check 13 does,
+   rename the GOAL-BRIEF.md line "Cost estimate: ..." to "Original cost estimate: ..." (first change only), add the
+   new "Cost estimate: <low>-<high>" line, log old range, new range and why in log/decisions.md, and put the new
+   range in the next report. One run grew 4x after a scope steer and nobody re-estimated.
    Caps: run python "<SKILL_DIR>/scripts/log_row.py" usage --state-dir "<STATE_DIR>". For a new WARN or FULL
    line, PushNotification it in one plain sentence. When a task stopped with "cap reached: <kind>", also
    PushNotification the question "<kind> cap <cap> reached. Reply raise <kind> to <n>, or stop.", put it on

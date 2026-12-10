@@ -19,8 +19,8 @@ CONTEXT: <one paragraph: what is being decided, scope, constraints>
 
 For planning-time artifacts:
 
-- All 5 seats cast a vote using one OPTIONS label (or ABSTAIN).
-- Majority (3+ seats) on the same option wins.
-- If no option reaches 3 seats, fall through to ms-mario veto: ms-mario's
+- All seats that sat (5, or 6 with Gemini) cast one OPTIONS label (or ABSTAIN).
+- Majority (3+ of 5, or 4+ of 6) on the same option wins.
+- If no option reaches the majority, fall through to ms-mario veto: ms-mario's
   pick wins if it dissents from the top vote-getter; otherwise the top
   vote-getter stands.

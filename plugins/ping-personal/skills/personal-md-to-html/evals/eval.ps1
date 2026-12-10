@@ -69,7 +69,7 @@ $tests = @(
         Name = 'revision_gates: run-gates.mjs selected steps print SELECTED REVISION STEPS PASS (SKIPPED when Playwright is missing)'
         Run = {
             # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
-            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            if (-not $env:NODE_PATH) { $g = (npm root -g); $env:NODE_PATH = "$g;$g/@playwright/cli/node_modules" }
             $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
             if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_gates: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
             $steps = 'mount,idparity,oldpage,newpage,rc-kinds,rc-inner,rc-shift,postit,persist,save-file,toc,panel,comments,roundtrip,roundtrip-fail,place-click,place-drag,measure'
@@ -90,7 +90,7 @@ $tests = @(
         Name = 'revision_roundtrip_loop: roundtrip-loop.mjs prints ROUNDTRIP LOOP PASS and contrast_check.mjs --palette prints CONTRAST PALETTE PASS (SKIPPED when Playwright is missing)'
         Run = {
             # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
-            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            if (-not $env:NODE_PATH) { $g = (npm root -g); $env:NODE_PATH = "$g;$g/@playwright/cli/node_modules" }
             $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
             if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_roundtrip_loop: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
             $out = node (Join-Path $SkillDir 'evals/revision/roundtrip-loop.mjs') 2>&1 | Out-String
@@ -103,7 +103,7 @@ $tests = @(
         Name = 'revision_g2_postit: g2-postit.mjs prints G2 POSTIT PASS (SKIPPED when Playwright is missing)'
         Run = {
             # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
-            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            if (-not $env:NODE_PATH) { $g = (npm root -g); $env:NODE_PATH = "$g;$g/@playwright/cli/node_modules" }
             $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
             if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g2_postit: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
             $out = node (Join-Path $SkillDir 'evals/revision/g2-postit.mjs') 2>&1 | Out-String
@@ -114,7 +114,7 @@ $tests = @(
         Name = 'revision_g2_reflow: g2-reflow.mjs prints G2 REFLOW PASS (SKIPPED when Playwright is missing)'
         Run = {
             # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
-            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            if (-not $env:NODE_PATH) { $g = (npm root -g); $env:NODE_PATH = "$g;$g/@playwright/cli/node_modules" }
             $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
             if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g2_reflow: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
             $out = node (Join-Path $SkillDir 'evals/revision/g2-reflow.mjs') 2>&1 | Out-String
@@ -139,7 +139,7 @@ $tests = @(
         Name = 'revision_g3_rounds:g3-rounds.mjs prints G3 ROUNDS PASS (SKIPPED when Playwright is missing)'
         Run = {
             # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
-            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            if (-not $env:NODE_PATH) { $g = (npm root -g); $env:NODE_PATH = "$g;$g/@playwright/cli/node_modules" }
             $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
             if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g3_rounds: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
             $out = node (Join-Path $SkillDir 'evals/revision/g3-rounds.mjs') 2>&1 | Out-String
@@ -157,7 +157,7 @@ $tests = @(
         Name = 'revision_g4_kit: g4-kit.mjs prints G4 KIT PASS (SKIPPED when Playwright is missing)'
         Run = {
             # NODE_PATH must hold a node_modules folder with playwright. Example: D:/tools/node_modules
-            if (-not $env:NODE_PATH) { $env:NODE_PATH = (npm root -g) }
+            if (-not $env:NODE_PATH) { $g = (npm root -g); $env:NODE_PATH = "$g;$g/@playwright/cli/node_modules" }
             $pw = $env:NODE_PATH.Split(';') | Where-Object { $_ -and (Test-Path (Join-Path $_ 'playwright')) } | Select-Object -First 1
             if (-not $pw -or -not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'SKIPPED revision_g4_kit: node or Playwright not found (set NODE_PATH)' -ForegroundColor Yellow; return }
             $out = node (Join-Path $SkillDir 'evals/revision/g4-kit.mjs') 2>&1 | Out-String

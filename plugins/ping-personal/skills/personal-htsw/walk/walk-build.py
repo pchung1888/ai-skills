@@ -41,8 +41,11 @@ class Inline:
         self.defs = {}
         for term, meaning in glossary:
             self.defs[term.lower()] = (term, meaning)
-        terms = sorted(self.defs, key=len, reverse=True)
-        self.term_re = re.compile(r"(?<![\w.+-])(" + "|".join(re.escape(t) for t in terms) + r")(?![\w+])", re.I) if terms else None
+        # A term written in capitals (APP, API) matches only in capitals, so the product name APP never
+        # marks the word "app". Every other term matches in any case ("Router" also marks "the router").
+        terms = sorted((t for t, _ in self.defs.values()), key=len, reverse=True)
+        self.term_re = re.compile(r"(?<![\w.+-])(" + "|".join(
+            re.escape(t) if t.isupper() else "(?i:%s)" % re.escape(t) for t in terms) + r")(?![\w+])") if terms else None
         self.used = set()  # terms already wrapped in the current section
 
     def section(self):
@@ -737,12 +740,30 @@ def build(spec):
     for k in cats:
         if k not in CATS:
             print("walk-build: warning: categories entry %r is not one of %s, legend swatch uses a" % (k, ", ".join(CATS)), file=sys.stderr)
+    # Page options. "questions": false gives a page that asks nothing: no self-checks, no decision box, and the
+    # answer sheet becomes a Comments section. "voice": "team" removes "you" from the builder's own labels.
+    # "flow_chart": false drops the clickable flow section and keeps the left step list.
+    ask = spec.get("questions", True) is not False
+    flow_on = spec.get("flow_chart", True) is not False
+    if spec.get("voice", "reader") not in ("reader", "team"):
+        raise SystemExit("walk-build: voice = %r must be \"reader\" or \"team\"" % (spec["voice"],))
+    team = spec.get("voice") == "team"
+    opts = " ".join(name for name, on in (("noq", not ask), ("noflow", not flow_on), ("team", team)) if on)
     ans = spec["answers"]
+    if not ask:
+        dead = sorted(set(re.findall(r"\(#(q\d+)\)", json.dumps(spec))))
+        if dead:  # a link to a question that is no longer on the page would go nowhere
+            raise SystemExit("walk-build: questions is false, but the spec still links to %s. Remove those links." % ", ".join("#" + q for q in dead))
+        ans = dict(ans, questions=[])
+        ans.setdefault("title", "Comments")
+        ans.setdefault("lead", "Comments stay in this browser until they are copied.")
+        ans.setdefault("bullets", ["Add a comment under any section.", "Press Copy comments, then paste them into a message."])
     ans_title = ans.get("title", "Answer sheet")
     lbl = lambda i: "%d %s" % (i + 1, steps[i]["name"])
     sec = []
+    home = ("#flow", "&lt;- Back to the flow") if flow_on else ("#intro", "&lt;- Back to the top")
 
-    has_decision = bool(str(spec.get("decision") or "").strip())  # no decision: no strip text box, no "Decision needed" note
+    has_decision = ask and bool(str(spec.get("decision") or "").strip())  # no decision: no strip text box, no "Decision needed" note
 
     # Opening.
     il.section()
@@ -750,7 +771,8 @@ def build(spec):
         esc(spec.get("opening_title", "Why we are here")), esc(spec.get("opening_title", "Why we are here")),
         '<div class="note idea"><b>Decision needed</b>%s</div>' % il(spec["decision"]) if has_decision else "",
         '<ul class="pts">%s</ul>' % "".join("<li>%s</li>" % il(x) for x in spec["opening"]),
-        walk_links([("next", "#flow", "Next: %s -&gt;" % esc(spec.get("flow_title", "The flow")), None)])))
+        walk_links([("next", "#flow", "Next: %s -&gt;" % esc(spec.get("flow_title", "The flow")), None) if flow_on else
+                    ("next", "#" + steps[0]["id"], "Start: %s -&gt;" % esc(lbl(0)), None)])))
 
     # Flow chart = table of contents.
     il.section()
@@ -762,26 +784,28 @@ def build(spec):
         legend += '<span><i class="dash"></i>runs alongside</span>'
     arrows = '<figcaption class="arrows">Arrows show reading order.%s</figcaption>' % (" A dashed step ends in an open circle. The next step does not wait." if has_al else "")
     chart = ('<figure>%s<div class="fig flowfig">%s</div><div class="pflow">%s</div><div class="legend">%s<span><i style="background:var(--ok)"></i>opened</span>'
-             '<span><i style="background:var(--hi)"></i>you are here</span></div>%s%s</figure>') % (
-        arrows if has_al else "", chart_svg(spec), phone_chart(spec), legend, "<figcaption>%s</figcaption>" % "<br>".join(il(c) for c in cap) if cap else "",
+             '<span><i style="background:var(--hi)"></i>%s</span></div>%s%s</figure>') % (
+        arrows if has_al else "", chart_svg(spec), phone_chart(spec), legend, "current step" if team else "you are here",
+        "<figcaption>%s</figcaption>" % "<br>".join(il(c) for c in cap) if cap else "",
         "" if has_al else arrows)
     fv = spec.get("flow_visual")
     if fv:  # the author's own picture leads the section; the clickable step chart folds under it
         fcap = "<figcaption>%s</figcaption>" % il(fv["caption"]) if fv.get("caption") else ""
         chart = '<figure><div class="fig">%s</div>%s</figure><details class="stepmap"><summary>Step map: the %d steps as a clickable chart</summary>%s</details>' % (
             picture_svg(fv, "flow_visual"), fcap, len(steps), chart)
-    sec.append(
-        '<section class="sec" id="flow"><h2 data-name="%s">%s</h2><p class="lead">%s</p>%s%s</section>' % (
-            esc(spec.get("flow_title", "The flow")), esc(spec.get("flow_title", "The flow")),
-            il(spec.get("flow_lead", "Click a step to open it. Each step ends with Back, Previous and Next.")), chart,
-            walk_links([("next", "#" + steps[0]["id"], "Start: %s -&gt;" % esc(lbl(0)), None)])))
+    if flow_on:
+        sec.append(
+            '<section class="sec" id="flow"><h2 data-name="%s">%s</h2><p class="lead">%s</p>%s%s</section>' % (
+                esc(spec.get("flow_title", "The flow")), esc(spec.get("flow_title", "The flow")),
+                il(spec.get("flow_lead", "Click a step to open it. Each step ends with Back, Previous and Next.")), chart,
+                walk_links([("next", "#" + steps[0]["id"], "Start: %s -&gt;" % esc(lbl(0)), None)])))
 
     # One section per step.
     for i, s in enumerate(steps):
         il.section()
         cat = s.get("cat", "a")
         body = [block_html(b, il) for b in s.get("blocks", [])]
-        links = [("back", "#box-" + s["id"], "&lt;- Back to the flow", s["id"])]
+        links = [("back", "#box-" + s["id"], "&lt;- Back to the flow", s["id"]) if flow_on else ("back", home[0], home[1], None)]
         if i > 0:
             links.append(("prev", "#" + steps[i - 1]["id"], "&lt;- Previous: %s" % esc(lbl(i - 1)), None))
         if i < len(steps) - 1:
@@ -789,9 +813,9 @@ def build(spec):
         else:
             links.append(("next", "#answers", "Next: %s -&gt;" % esc(ans_title), None))
         check = ""
-        if s.get("check"):
-            check = '<details class="check"><summary><span class="ic" aria-hidden="true">' + ICON_ASK + ICON_DONE + '</span>Check yourself: %s</summary><p class="ans">%s</p></details>' % (
-                il(s["check"]["q"], terms=False), il(s["check"]["a"], terms=False))
+        if ask and s.get("check"):
+            check = '<details class="check"><summary><span class="ic" aria-hidden="true">' + ICON_ASK + ICON_DONE + '</span>%s %s</summary><p class="ans">%s</p></details>' % (
+                "Quick check:" if team else "Check yourself:", il(s["check"]["q"], terms=False), il(s["check"]["a"], terms=False))
         sec.append(
             '<section class="sec cat-%s" id="%s"><span class="big-n" aria-hidden="true">%02d</span>'
             '<p class="kind">%s</p><h2 data-name="%s"><span class="step-no">Step %d</span> %s</h2>'
@@ -823,17 +847,23 @@ def build(spec):
         h.append('<input type="text" class="note" aria-label="Note for question %d" placeholder="Note (optional)">' % n)
         h.append("</fieldset>")
         qhtml.append("".join(h))
-    recap = "".join("<li><b>%s</b> - %s</li>" % (esc(lbl(i)), il(s["takeaway"], terms=False)) for i, s in enumerate(steps) if s.get("takeaway"))
+    takes = [(i, s) for i, s in enumerate(steps) if s.get("takeaway")]
+    recap = "".join("<li><b>%s</b> - %s</li>" % (esc(lbl(i)), il(s["takeaway"], terms=False)) for i, s in takes)
+    # The recap is a list of the takeaways before the questions. One takeaway is not a list, and a page that asks nothing has no "before".
+    recap_box = ('<details class="recap"><summary>%s the %d ideas in one list</summary><ol>%s</ol></details>' % (
+        "Before the answers:" if team else "Before you answer:", len(takes), recap)) if ask and len(takes) >= 2 else ""
+    # The Clear button and the "n of m answered" counter belong to questions, so a page without questions has neither.
+    btns = ('<button type="button" id="respond">Respond</button><button type="button" class="sec" id="clear">Clear</button><span class="qcount"></span>'
+            if ans.get("questions") else '<button type="button" id="respond">%s</button>' % ("Respond" if ask else "Copy comments"))
     sec.append(
         '<section class="sec" id="answers"><h2 data-name="%s">%s</h2><p class="lead">%s</p>%s%s'
         '<form id="qform" onsubmit="return false">%s</form>'
-        '<div class="btns"><button type="button" id="respond">Respond</button><button type="button" class="sec" id="clear">Clear</button><span class="qcount"></span></div>'
+        '<div class="btns">%s</div>'
         '<div id="status" role="status" aria-live="polite"></div><textarea id="out" readonly aria-label="Answer summary"></textarea>%s</section>' % (
             esc(ans_title), esc(ans_title), il(ans.get("lead", "Each answer becomes a decision record."), terms=False),
             '<ul class="pts">%s</ul>' % "".join("<li>%s</li>" % il(x, terms=False) for x in ans.get("bullets", [])),
-            '<details class="recap"><summary>Before you answer: the %d ideas in one list</summary><ol>%s</ol></details>' % (len(steps), recap) if recap else "",
-            "".join(qhtml),
-            walk_links([("back", "#flow", "&lt;- Back to the flow", None),
+            recap_box, "".join(qhtml), btns,
+            walk_links([("back", home[0], home[1], None),
                         ("prev", "#" + steps[-1]["id"], "&lt;- Previous: %s" % esc(lbl(len(steps) - 1)), None)])))
 
     # Reference.
@@ -843,17 +873,18 @@ def build(spec):
         il.section()
         sec.append('<section class="sec ref-sec" id="%s"><h2 data-name="%s">%s</h2>%s%s%s</section>' % (
             esc(r["id"]), esc(r["title"]), esc(r["title"]), '<p class="lead">%s</p>' % il(r["lead"]) if r.get("lead") else "",
-            "".join(block_html(b, il) for b in r.get("blocks", [])), walk_links([("back", "#flow", "&lt;- Back to the flow", None)])))
+            "".join(block_html(b, il) for b in r.get("blocks", [])), walk_links([("back", home[0], home[1], None)])))
     gl_title = spec.get("glossary_title", "Words used here")
     rows = "".join('<tr><td class="nw">%s</td><td>%s</td></tr>' % (esc(t), esc(m)) for t, m in spec["glossary"])
     sec.append('<section class="sec ref-sec" id="ref-words"><h2 data-name="%s">%s</h2><p class="lead">%s</p>'
                '<div class="tbl"><table><thead><tr><th>Word</th><th>Meaning</th></tr></thead><tbody>%s</tbody></table></div>%s</section>' % (
                    esc(gl_title), esc(gl_title), "Dotted words on this page show their meaning on hover or tap.", rows,
-                   walk_links([("back", "#flow", "&lt;- Back to the flow", None)])))
+                   walk_links([("back", home[0], home[1], None)])))
 
     # Mini-flow menu.
-    mi = ['<li><a class="plain" href="#intro">%s</a></li>' % esc(spec.get("opening_title", "Why we are here")),
-          '<li><a class="plain" href="#flow">%s</a></li>' % esc(spec.get("flow_title", "The flow"))]
+    mi = ['<li><a class="plain" href="#intro">%s</a></li>' % esc(spec.get("opening_title", "Why we are here"))]
+    if flow_on:
+        mi.append('<li><a class="plain" href="#flow">%s</a></li>' % esc(spec.get("flow_title", "The flow")))
     for i, s in enumerate(steps):
         ends = ""
         if s.get("outcomes"):
@@ -872,10 +903,11 @@ def build(spec):
     dec_step = steps[-1] if steps[-1].get("outcomes") else None
     pills = "".join('<a class="opill" style="--tone:%s" href="#%s">%s</a>' % (
         TONES.get(o.get("tone", "a"), "var(--a)"), esc(dec_step["id"]), esc(o["label"])) for o in dec_step["outcomes"]) if dec_step else ""
-    sheet_link = '<a class="cta alt" href="#answers">Open the answer sheet</a>'
+    sheet_link = '<a class="cta alt" href="#answers">%s</a>' % ("Open the answer sheet" if ask else "Open comments")
     if has_decision:
-        strip = ('<div class="dstrip rv"><span class="dk">Decision needed</span><p class="dt">%s</p><div class="dpills">%s</div>%s<p class="dnote">You answer at the end, on the answer sheet.</p></div>') % (
-            il(spec["decision"], terms=False), pills, sheet_link)
+        strip = ('<div class="dstrip rv"><span class="dk">Decision needed</span><p class="dt">%s</p><div class="dpills">%s</div>%s<p class="dnote">%s</p></div>') % (
+            il(spec["decision"], terms=False), pills, sheet_link,
+            "Answers go on the answer sheet at the end." if team else "You answer at the end, on the answer sheet.")
     elif pills:  # outcomes without a decision text: pills only, under a small label
         strip = '<div class="dstrip rv"><span class="dk">Possible outcomes</span><div class="dpills">%s</div>%s</div>' % (pills, sheet_link)
     else:
@@ -894,10 +926,11 @@ def build(spec):
     page = (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         '<title>%s</title>\n<meta name="description" content="%s">\n<link rel="preconnect" href="https://fonts.googleapis.com">\n<link rel="stylesheet" href="%s">\n'
-        '<style>\n%s</style>\n</head>\n<body>\n<a class="skip" href="#intro">Skip to the walk-through</a>\n%s\n%s\n<div class="wrap">\n%s\n<main id="main">\n%s\n</main>\n</div>\n'
+        '<style>\n%s</style>\n</head>\n<body>\n<a class="skip" href="#intro">Skip to the walk-through</a>\n%s\n%s\n<div class="wrap">\n%s\n<main id="main"%s>\n%s\n</main>\n</div>\n'
         '<div class="pdots" aria-label="Present mode sections"></div>\n'
         '<script>window.WALK=%s;</script>\n<script src="%s"></script>\n<script>\n%s</script>\n</body>\n</html>\n') % (
-        esc(spec["title"]), esc(strip_marks(spec.get("idea", spec.get("subtitle", "")))), FONTS, css, bar, hero, nav, "\n".join(sec),
+        esc(spec["title"]), esc(strip_marks(spec.get("idea", spec.get("subtitle", "")))), FONTS, css, bar, hero, nav,
+        ' data-opts="%s"' % opts if opts else "", "\n".join(sec),
         json.dumps(cfg).replace("<", "\\u003c"), ANIME, js)
     return page
 
@@ -930,12 +963,12 @@ def main():
     out = Path(a.out)
     out.write_text(page, encoding="ascii", newline="\n")
     if a.revision == "on":
-        # Revision mode on by default: stamp data-rev ids and inline the vendored runtime (walk/revision/).
+        # Revision kit included, switched off until the reader clicks the pen: stamp data-rev ids and inline the vendored runtime (walk/revision/).
         import importlib.util
         spec = importlib.util.spec_from_file_location("revision", HERE / "revision" / "revision.py")
         revision = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(revision)
-        original_html, page, _, inject_notes, _ = revision.inject_page(out, "on", Path(a.spec).name)
+        original_html, page, _, inject_notes, _ = revision.inject_page(out, "off", Path(a.spec).name)
         for inject_note in inject_notes:
             print(inject_note)
         text_diff_offset = revision.compare_content_text(original_html, page)

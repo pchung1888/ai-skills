@@ -36,7 +36,7 @@ text description of them:
 ## Layout of the artifact
 
 - One self-contained `.html` file. All CSS inline or in a single `<style>`. No
-  external fonts/CDN/network calls -- it must render offline in `/browse`.
+  external fonts/CDN/network calls -- it must render offline in the built-in browser.
 - Show the N options **side-by-side** (CSS grid/flex) for <= 3 options, or **tabbed**
   for 4+ so each mockup gets real width.
 - Each mockup is a faithful rendering of that approach -- real buttons, real layout,
@@ -54,7 +54,7 @@ data table vs a kanban board.
 
 ## Iterating (phase 5)
 
-Each pass: open in `/browse`, screenshot, ask "does this mockup actually look like the
+Each pass: open it in the built-in browser (`mcp__Claude_Browser__*`), screenshot, ask "does this mockup actually look like the
 host app, and does it make the tradeoff obvious?" Fix the weakest mockup, re-preview.
 Stop when a pass adds nothing.
 

@@ -110,6 +110,13 @@ def cost_estimate(text):
 TICK = re.compile(r"\d+-minute tick")  # the tick prompt names its interval: 15-minute, 30-minute, ...
 # One class per owner message (log/owner-feedback.md), so each message feeds one scorecard metric only.
 OWNER_CLASSES = ("setup", "steer", "fix", "complaint", "premature", "praise", "answer", "score")
+SCORES = tuple(f"{h / 2:g}" for h in range(2, 11))  # the owner's 1-5 score; halves allowed. Example: "4.5"
+
+
+def score_value(cell):
+    """The owner score in a Like cell as a number (4 or 4.5), or None when it is not 1-5 in halves."""
+    text = str(cell).strip()
+    return (int(text) if text.isdigit() else float(text)) if text in SCORES else None
 
 
 def is_owner_message(entry):

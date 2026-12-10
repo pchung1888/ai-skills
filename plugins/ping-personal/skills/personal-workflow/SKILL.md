@@ -39,7 +39,7 @@ logic changes; `discover.py` / `fence.py` are project-agnostic and read the host
      `PYTHONIOENCODING=utf-8` on Windows hosts (cp1252 console guard).
    - The **model folds in** the plugin/built-in skills+agents it already has in context
      (`ping-personal:*` incl. the BEACON/RESEARCHER/IMPLEMENTER/CRITIC roles above, `superpowers:*`,
-     `gstack`, `deep-research`, `verify`, ...) -- `discover.py` never sees these.
+     `deep-research`, `verify`, ...) -- `discover.py` never sees these.
    - Merge both into the capability map. (In a plugin-dev repo with no `.claude/skills`, the
      project half is empty and the map is entirely model-folded -- expected, not a bug.)
 2. **Load the fence.** `python <skill-dir>/lib/fence.py --action "<proposed action>"` classifies any

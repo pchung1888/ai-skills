@@ -21,6 +21,8 @@ edits it by hand. Every command prints ONE JSON object on stdout; exit 1 only fo
          default journal folders found through inputs.json "sessions" (tests).
   python run_state.py record --state-dir D launch s1-plan wf_ab12cd34-001     (status running, attempt + 1)
   python run_state.py record --state-dir D result s1-plan --journal C:/.../wf_ab12cd34-001.json
+      (a UI task that passed with no proof/<task>/ screenshot stays failed; the output names it in "missingProof")
+  python run_state.py record --state-dir D proof s4-web T17                    (proof copied in afterwards: the task passes)
   python run_state.py record --state-dir D pause 2026-10-17T08:15:00Z         (one resume is scheduled; a running stage becomes interrupted)
   python run_state.py record --state-dir D interrupted s1-plan                 (the workflow died or was TaskStopped)
   python run_state.py record --state-dir D resumed s1-plan                     (stage running again, pause cleared)
@@ -84,6 +86,7 @@ WORKDAY_HOUR = 9  # a workday counts as left while its 09:00 local is before the
 # needs-owner choices: verb -> number of arguments. The ping-hud mod builds button labels from this list only.
 VERBS = {"keep-going": 0, "stop-run": 0, "skip-task": 1, "raise-cap": 2}
 BOX_TIMEOUT_S = 90
+NO_PROOF = "UI task has no browser proof"  # the reason a passed UI check stays failed; record proof clears it
 
 
 def bad(msg):
@@ -209,7 +212,7 @@ def apply_result(state_dir, st, s, journal):
     res = (j or {}).get("result")
     if not j or j.get("status") != "completed" or not isinstance(res, dict):
         mark_interrupted(st, s)
-        return
+        return []
     s["resumes"], s["interruptedBy"] = 0, None  # a new outcome ends the resume streak
     s["lastTokens"] = journal_tokens(j)  # this attempt alone; learn_rate reads it
     s["tokens"] = s.get("tokens", 0) + s["lastTokens"]  # every attempt adds up; cost_check reads it
@@ -221,6 +224,7 @@ def apply_result(state_dir, st, s, journal):
     elif isinstance(review.get("findings"), list) and review["findings"]:
         s["openFindings"] = open_high(review["findings"])
     got = res.get("results") or {}
+    missing = []  # UI tasks whose check passed but left no proof: said at record time, not found at FINAL
     ui = {tid for tid, t in spec_tasks(state_dir, s["name"]).items() if t.get("ui") is True}
     for tid in spec_task_ids(state_dir, s["name"]):
         if tid not in got:  # the stage ended before this task ran
@@ -232,7 +236,8 @@ def apply_result(state_dir, st, s, journal):
         out = "passed" if r.get("passed") else "deferred" if r.get("deferred") else "not-run" if r.get("notRun") else "failed"
         reason = (r.get("reason") or "; ".join(r.get("problems") or []))[:200]
         if out == "passed" and tid in ui and not has_browser_proof(state_dir, tid):  # rule 13 blocks done, not only grades it
-            out, reason = "failed", f"UI task has no browser proof (a .png or trace .zip in proof/{tid}/)"
+            out, reason = "failed", NO_PROOF + f" (a .png or trace .zip in proof/{tid}/)"
+            missing.append(tid)
         s["tasks"][tid] = {"outcome": out, "deferredBy": r.get("deferredBy") if out == "deferred" else None, "reason": reason}
     check = res.get("stageCheck")
     if isinstance(check, dict):
@@ -248,6 +253,7 @@ def apply_result(state_dir, st, s, journal):
     grew = count > s["passedCountByAttempt"][-1]
     s["passedCountByAttempt"].append(count)
     st["noProgress"] = 0 if grew else st["noProgress"] + 1
+    return missing
 
 
 def journal_tokens(j):
@@ -290,11 +296,28 @@ def needs_owner(say, choices, now):
 
 def record(state_dir, event, args, journal, now, done_line=None, say=None, choices=None):
     st = load(state_dir)
+    extra = {}
     if event == "launch":
         s = stage_of(st, args[0])
         s.update(status="running", runId=args[1], attempt=s["attempt"] + 1, resumes=0, interruptedBy=None)
     elif event == "result":
-        apply_result(state_dir, st, stage_of(st, args[0]), journal)
+        missing = apply_result(state_dir, st, stage_of(st, args[0]), journal)
+        if missing:  # a stage left failed for want of a screenshot once came back as RETRY after the last stage
+            extra["missingProof"] = missing
+            extra["todo"] = ("copy the Playwright screenshots or trace the check wrote into proof/<task id>/, "
+                             f"then run: record proof {args[0]} <task id>")
+    elif event == "proof":  # proof copied in after the result: the task's passed check now counts
+        if len(args) < 2:
+            bad("proof needs a stage and a task. Example: proof s4-web T17")
+        s = stage_of(st, args[0])
+        t = s["tasks"].get(args[1])
+        if not t or not t["reason"].startswith(NO_PROOF):
+            bad(f"proof is for a task failed only for missing proof; {args[1]} is {t and t['outcome']}")
+        if not has_browser_proof(state_dir, args[1]):
+            bad(f"proof/{args[1]}/ still holds no .png or trace .zip")
+        s["tasks"][args[1]] = {"outcome": "passed", "deferredBy": None, "reason": ""}
+        if s["status"] == "failed" and resolved(s):
+            s["status"] = "done"
     elif event == "pause":
         st["paused"] = {"until": iso(parse_iso(args[0])), "resumeScheduled": True}
         for s in st["stages"]:
@@ -391,7 +414,7 @@ def record(state_dir, event, args, journal, now, done_line=None, say=None, choic
     else:
         bad(f"unknown event '{event}'")
     save(state_dir, st)
-    return {"ok": True, "event": event}
+    return {"ok": True, "event": event, **extra}
 
 
 # ---- next ----
@@ -707,19 +730,50 @@ def read_usage(path, now):
     ctx = number(doc.get("ctxPct")) if isinstance(doc, dict) else 0
     written = doc.get("writtenAt") if isinstance(doc, dict) else None
     if written and (now - parse_iso(written)).total_seconds() > USAGE_STALE_MIN * 60:
-        quota = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "personal-quota", "quota.ps1")
-        shell = shutil.which("pwsh") or shutil.which("powershell")
-        try:
-            out = subprocess.run([shell, "-NoProfile", "-File", quota, "-Provider", "claude", "-Json"], capture_output=True,
-                                 text=True, timeout=BOX_TIMEOUT_S, encoding="utf-8", errors="replace").stdout
-            entries = json.loads(out)
-        except (OSError, TypeError, subprocess.SubprocessError, ValueError) as e:
-            bad(f"--usage file is older than {USAGE_STALE_MIN} min and quota.ps1 failed: {e}")
-    win = {str(e.get("window")): e for e in (entries if isinstance(entries, list) else [entries]) if isinstance(e, dict)}
+        fresh = quota_entries()
+        # quota.ps1 may fall back to an old cache whose reset is null; a null reset once crashed every tick
+        # while the session idled. Keep the stale file then: its numbers are old but its reset is real.
+        if usable(fresh):
+            entries = fresh
+        elif not usable(entries):
+            bad(f"--usage file is older than {USAGE_STALE_MIN} min and quota.ps1 gave no 5h reset either; "
+                "run /personal-quota and fix what it reports")
+    if not usable(entries):
+        bad(f"--usage has no claude 5h and 7d entries with a 5h reset time: {path}")
+    win = windows(entries)
+    five, reset = number(win["5h"].get("percentUsed")), parse_iso(win["5h"]["resetsAt"])
+    if reset <= now:  # the 5h window reset since the reading: its old percentage no longer counts
+        five, reset = 0, now + timedelta(hours=5)
+    return five, number(win["7d"].get("percentUsed")), iso(reset), ctx, win["7d"].get("resetsAt") or None
+
+
+def windows(entries):
+    """{"5h": entry, "7d": entry} from a list of usage entries (or one entry)."""
+    return {str(e.get("window")): e for e in (entries if isinstance(entries, list) else [entries]) if isinstance(e, dict)}
+
+
+def usable(entries):
+    """True when the entries hold a 5h and a 7d window and the 5h reset is a real time."""
+    win = windows(entries or [])
     if "5h" not in win or "7d" not in win:
-        bad(f"--usage has no claude 5h and 7d entries: {path}")
-    return (number(win["5h"].get("percentUsed")), number(win["7d"].get("percentUsed")), str(win["5h"].get("resetsAt")), ctx,
-            win["7d"].get("resetsAt") or None)
+        return False
+    try:
+        datetime.fromisoformat(str(win["5h"].get("resetsAt")).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+def quota_entries():
+    """personal-quota's quota.ps1 -Json output as a list, or None when it cannot run or prints no JSON."""
+    quota = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "..", "personal-quota", "quota.ps1")
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    try:
+        out = subprocess.run([shell, "-NoProfile", "-File", quota, "-Provider", "claude", "-Json"], capture_output=True,
+                             text=True, timeout=BOX_TIMEOUT_S, encoding="utf-8", errors="replace").stdout
+        return json.loads(out)
+    except (OSError, TypeError, subprocess.SubprocessError, ValueError):
+        return None
 
 
 def status(state_dir):

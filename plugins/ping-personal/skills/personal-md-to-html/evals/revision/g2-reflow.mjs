@@ -6,7 +6,6 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { evalDir, fixtures, launch, newPage, urlOf, workDir, cleanup, skillsDir, loadPlaywright } from "./lib/harness.mjs";
 
-if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
 const args = process.argv.slice(2);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const repoRoot = path.resolve(evalDir, "../../../../../..");

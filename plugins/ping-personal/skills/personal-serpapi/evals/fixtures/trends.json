@@ -1,0 +1,4 @@
+{"search_metadata": {"id": "t1", "status": "Success"},
+ "interest_over_time": {"timeline_data": [
+   {"date": "Jan 2026", "values": [{"query": "context engineering", "extracted_value": 12}]},
+   {"date": "Oct 2026", "values": [{"query": "context engineering", "extracted_value": 71}]}]}}

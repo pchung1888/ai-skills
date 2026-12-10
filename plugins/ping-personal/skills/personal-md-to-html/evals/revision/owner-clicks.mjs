@@ -1,13 +1,12 @@
 // Owner click checks for the 13 revision-mode issues, driven in headless Chromium.
 // Usage: node owner-clicks.mjs [--issue N] [--task ID]
 // Prints one line per issue: "ISSUE N PASS" or "ISSUE N FAIL - why". Exit 0 only when every selected issue passed.
-// Playwright comes from NODE_PATH (default: the global npm node_modules folder).
+// Playwright comes from NODE_PATH (lib/harness.mjs sets the default).
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { evalDir, fixtures, launch, newPage, urlOf, workDir, cleanup, skillsDir, idsIn } from "./lib/harness.mjs";
 
-if (!process.env.NODE_PATH) process.env.NODE_PATH = (process.execPath.replace(/[\\/][^\\/]+$/, "") + (process.platform === "win32" ? "/node_modules" : "/../lib/node_modules"));
 const args = process.argv.slice(2);
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const only = opt("--issue") ? Number(opt("--issue")) : null;

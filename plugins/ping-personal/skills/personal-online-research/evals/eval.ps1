@@ -26,6 +26,18 @@ function Find-BannedChar([string]$text) {
 
 $tests = @(
     @{
+        Name = 'answer_cap: SKILL.md keeps the one-screen cap; the checker fails detail placed before the TL;DR'
+        Run = {
+            $s = Get-Content $Skill -Raw
+            foreach ($k in '## Answer length', 'never more than 350', '## TL;DR', '## Appendix', 'answer_cap.py') {
+                if (-not $s.Contains($k)) { throw "SKILL.md lost: $k" }
+            }
+            $cap = Join-Path $SkillDir '../../evals/answer_cap.py'
+            $out = (python -I $cap --selftest (Join-Path $PSScriptRoot 'fixtures/short-answer.md') 2>&1) -join "`n"
+            if ($LASTEXITCODE -ne 0 -or $out -notmatch 'SELFTEST PASS') { throw $out }
+        }
+    },
+    @{
         Name = 'skill_frontmatter: right name, description, "online research" trigger, model inherit'
         Run = {
             $s = Get-Content $Skill -Raw
@@ -46,7 +58,7 @@ $tests = @(
         Name = 'fetch_contract: firecrawl conventions kept (status check, .firecrawl/, quoted URLs, no re-scrape, degrade path)'
         Run = {
             $s = Get-Content $Skill -Raw
-            foreach ($p in @('firecrawl --status', '.firecrawl/', 'quote URLs', 'never re-scrape', 'WebSearch')) {
+            foreach ($p in @('firecrawl --status', '.firecrawl/', 'quote URLs', 'never re-scrape', 'WebSearch', 'only when the user asks for SerpApi by name')) {
                 if ($s -notmatch [regex]::Escape($p)) { throw "fetch contract line missing: $p" }
             }
         }

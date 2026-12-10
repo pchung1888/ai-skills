@@ -14,7 +14,7 @@ future edit silently drops a phase, a delegate, or a mode, the grader goes red.
 | F01 | Frontmatter broken -- skill will not load | `name: personal-prototype` + non-empty `description` present |
 | F02 | Default count drifts or is undocumented -- "default 5" is the headline contract | SKILL.md states the default of 5 and the 2..8 clamp |
 | F03 | A mode is dropped -- skill can no longer handle UI or non-UI features | both "UI mode" and "NON-UI mode" documented; both reference files exist |
-| F04 | A delegate is silently removed -- conductor loses a phase tool | `/browse`, an iterate beat, a durable-run option (personal-workflow/goal), and a ship path are all named in SKILL.md |
+| F04 | A delegate is silently removed -- conductor loses a phase tool | the built-in browser (`mcp__Claude_Browser__`), an iterate beat, a durable-run option (personal-workflow/goal), and a ship path are all named in SKILL.md |
 | F05 | The choose/recommend beat vanishes -- skill stops helping the user pick | "recommend" + a choose/AskUserQuestion mention present |
 | F06 | Verification beat vanishes -- skill ships unverified work | a VERIFY phase + screenshot are documented |
 | F07 | chrome MCP creeps back in -- violates CLAUDE.md browsing rule | SKILL.md does NOT reference `mcp__claude-in-chrome` |

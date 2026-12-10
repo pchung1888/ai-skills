@@ -1,0 +1,5 @@
+{
+ "steps": [
+  {"id": "s1", "name": "The team converts one page", "lead": "Claude writes the tests first, then the code.", "takeaway": "Tests come before code."}
+ ]
+}

@@ -12,6 +12,18 @@ function Assert-Has([string]$text, [string[]]$keys) {
 
 $tests = @(
     @{
+        Name = 'answer_cap: SKILL.md keeps the one-screen cap; the checker fails detail placed before the TL;DR'
+        Run = {
+            $s = Get-Content $Skill -Raw
+            foreach ($k in '## Answer length', 'never more than 350', '## TL;DR', '## Appendix', 'answer_cap.py') {
+                if (-not $s.Contains($k)) { throw "SKILL.md lost: $k" }
+            }
+            $cap = Join-Path $SkillDir '../../evals/answer_cap.py'
+            $out = (python -I $cap --selftest (Join-Path $PSScriptRoot 'fixtures/short-answer.md') 2>&1) -join "`n"
+            if ($LASTEXITCODE -ne 0 -or $out -notmatch 'SELFTEST PASS') { throw $out }
+        }
+    },
+    @{
         Name = 'skill_frontmatter: name, description, ASCII in every skill file'
         Run = {
             $s = Get-Content $Skill -Raw

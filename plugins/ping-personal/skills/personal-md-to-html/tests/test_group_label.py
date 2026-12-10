@@ -14,7 +14,9 @@ from pathlib import Path
 
 SKILLS_DIR = Path(__file__).resolve().parents[2]
 REVISION_PY = SKILLS_DIR / "personal-md-to-html" / "revision" / "revision.py"
-DEFAULT_NODE_PATH = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()  # global npm folder
+# Global npm node_modules, then the playwright copy inside @playwright/cli.
+_NPM_ROOT = subprocess.run("npm root -g", shell=True, capture_output=True, text=True).stdout.strip()
+DEFAULT_NODE_PATH = os.pathsep.join([_NPM_ROOT, _NPM_ROOT + "/@playwright/cli/node_modules"])
 
 # Heading text: same words twice, glued, with different case (copy two is upper case).
 PAGE = """<!DOCTYPE html>
@@ -28,7 +30,7 @@ PAGE = """<!DOCTYPE html>
 SCRIPT = r"""
 const { chromium } = require("playwright");
 (async () => {
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true }).catch(() => chromium.launch({ headless: true, channel: "msedge" }));
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
   await page.goto("file:///" + process.argv[2].replace(/\\/g, "/"));
   await page.waitForSelector("html[data-rev-mounted]");
